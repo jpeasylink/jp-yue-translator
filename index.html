@@ -116,7 +116,7 @@ dialog textarea{width:100%;font:inherit;font-size:16px;min-height:84px;border:1p
 
 <dialog id="dlg">
   <form method="dialog" id="setForm">
-    <h2>設定 <small style="display:inline;font-size:12px;color:#888">版本 v26</small></h2>
+    <h2>設定 <small style="display:inline;font-size:12px;color:#888">版本 v27</small></h2>
     <label for="key">Anthropic API key</label>
     <input id="key" type="password" placeholder="sk-ant-..." autocomplete="off">
     <small>只會存喺呢部手機嘅瀏覽器入面，直接傳去 Anthropic。喺 platform.claude.com 開 key。</small>
@@ -133,8 +133,10 @@ dialog textarea{width:100%;font:inherit;font-size:16px;min-height:84px;border:1p
     </select>
     <label for="micMode">咪模式（錄第二句冇反應就轉另一個試）</label>
     <select id="micMode">
-      <option value="short">A：逐句聽（建議）</option>
-      <option value="cont">B：一直聽（舊方式）</option>
+      <option value="frame">A：每次開新嘅咪（建議）</option>
+      <option value="reload">B：每次錄之前自動重新載入</option>
+      <option value="short">C：逐句聽</option>
+      <option value="cont">D：一直聽（最舊方式）</option>
     </select>
     <label for="silence">停頓幾耐先開始翻譯</label>
     <select id="silence">
@@ -521,6 +523,50 @@ function armTimer(side) {
   if (ms !== 'manual') timer = setTimeout(() => finish(side), +ms);
 }
 // one recognizer at a time; recGen makes events from an old one harmless
+const FRAME_JS = `
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let r = null;
+const send = m => parent.postMessage(Object.assign({jphk: 1}, m), '*');
+addEventListener('message', e => {
+  const d = e.data || {};
+  if (d.cmd === 'start') {
+    if (!SR) { send({type: 'error', error: 'no-sr', message: 'no SpeechRecognition in frame'}); send({type: 'end'}); return; }
+    r = new SR(); r.lang = d.lang; r.continuous = d.continuous; r.interimResults = d.interim; r.maxAlternatives = 1;
+    ['start','audiostart','soundstart','speechstart','speechend','soundend','audioend','nomatch','end'].forEach(n => r.addEventListener(n, () => send({type: n})));
+    r.onresult = ev => { const a = []; for (let i = 0; i < ev.results.length; i++) a.push({t: ev.results[i][0].transcript, f: ev.results[i].isFinal}); send({type: 'result', results: a}); };
+    r.onerror = ev => send({type: 'error', error: ev.error, message: ev.message || ''});
+    try { r.start(); } catch (x) { send({type: 'error', error: 'start-failed', message: x.message}); send({type: 'end'}); }
+  } else if (d.cmd === 'abort') { try { r && r.abort(); } catch (x) {} }
+  else if (d.cmd === 'stop') { try { r && r.stop(); } catch (x) {} }
+});
+send({type: 'ready'});`;
+class FrameSR extends EventTarget {
+  constructor() {
+    super();
+    this.lang = ''; this.continuous = false; this.interimResults = true; this.maxAlternatives = 1;
+    const f = this.f = document.createElement('iframe');
+    f.setAttribute('allow', 'microphone'); f.style.cssText = 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;border:0';
+    this.ready = new Promise(res => { this._ready = res; });
+    this.h = e => {
+      if (e.source !== f.contentWindow || !e.data || !e.data.jphk) return;
+      const d = e.data;
+      if (d.type === 'ready') { this._ready(); return; }
+      const ev = new Event(d.type);
+      if (d.type === 'result') ev.results = d.results.map(x => { const a = [{transcript: x.t}]; a.isFinal = x.f; return a; });
+      if (d.type === 'error') { ev.error = d.error; ev.message = d.message; }
+      this.dispatchEvent(ev);
+      const fn = this['on' + d.type]; if (fn) fn.call(this, ev);
+      if (d.type === 'end') this.cleanup();
+    };
+    window.addEventListener('message', this.h);
+    f.srcdoc = '<!DOCTYPE html><meta charset="utf-8"><scr' + 'ipt>' + FRAME_JS + '</scr' + 'ipt>';
+    document.body.append(f);
+  }
+  post(m) { this.ready.then(() => { try { this.f.contentWindow.postMessage(m, '*'); } catch (e) {} }); }
+  start() { this.post({cmd: 'start', lang: this.lang, continuous: this.continuous, interim: this.interimResults}); }
+  stop() { this.post({cmd: 'stop'}); }
+  abort() { this.post({cmd: 'abort'}); }
+  cleanup() { window.removeEventListener('message', this.h); setTimeout(() => this.f.remove(), 300); }
+}
 // the recognizer that iPhone still holds the mic for, until its 'end' event arrives
 let recLive = null;
 const waitMicFree = () => new Promise(res => { const t0 = Date.now(); (function w() { if (!recLive || Date.now() - t0 > 2000) res(); else setTimeout(w, 100); })(); });
@@ -548,15 +594,16 @@ function micFail(side, msg) {
 }
 function startRec(side) {
   const gen = ++recGen;
-  const r = rec = recLive = new SR();
+  const mode = store.get('jphk-micmode', 'frame');
+  const r = rec = recLive = (mode === 'frame' ? new FrameSR() : new SR());
   r.lang = SIDES[side].lang;
   r.interimResults = true;
-  r.continuous = store.get('jphk-micmode', 'short') === 'cont';
+  r.continuous = store.get('jphk-micmode', 'frame') === 'cont';
   r.maxAlternatives = 1;
   sess = ''; started = false;
   const ok = () => { if (gen !== recGen || active !== side) return; if (!started) { diag('mic', '開咗'); armDeaf(side, gen); } started = true; failStarts = 0; status(side, SIDES[side].listen); };
   r.onstart = r.onaudiostart = r.onspeechstart = ok;
-  dlog('SR#' + gen + ' new lang=' + r.lang + ' continuous=' + r.continuous);
+  dlog('SR#' + gen + ' new lang=' + r.lang + ' continuous=' + r.continuous + ' mode=' + mode);
   for (const ev of ['start','audiostart','soundstart','speechstart','speechend','soundend','audioend','nomatch','end'])
     r.addEventListener(ev, () => dlog('SR#' + gen + ' ' + ev + (gen !== recGen ? ' (old)' : '')));
   r.addEventListener('result', e => { let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; dlog('SR#' + gen + ' result ' + t.length + '字' + (e.results.length && e.results[e.results.length - 1].isFinal ? ' final' : '')); });
@@ -602,7 +649,13 @@ function startRec(side) {
     try { r.abort(); } catch (e) {}   // onend restarts it
   }, 3000);
 }
+let usedMic = false;
 function toggleMic(side) {
+  if (active !== side && usedMic && store.get('jphk-micmode', 'frame') === 'reload') {
+    dlog('reload mode: reloading page before recording ' + side);
+    store.set('jphk-autostart', side + '|' + Date.now()); location.reload(); return;
+  }
+  if (active !== side) usedMic = true;
   dlog('TAP mic ' + side + ' active=' + active + ' recLive=' + !!recLive + ' speaking=' + !!(window.speechSynthesis && speechSynthesis.speaking));
   try { navigator.permissions && navigator.permissions.query({name: 'microphone'}).then(p => dlog('mic permission=' + p.state), () => {}); } catch (e) {}
   if (!unlocked) unlockAudio();
@@ -633,7 +686,7 @@ function openSettings() {
   $('silence').value = silenceMs();
   $('extras').checked = store.get('jphk-extras', '1') === '1';
   $('effort').value = store.get('jphk-effort', 'medium');
-  $('micMode').value = store.get('jphk-micmode', 'short');
+  $('micMode').value = store.get('jphk-micmode', 'frame');
   $('voiceInfo').textContent = voiceInfo();
   $('ctxNote').value = store.get('jphk-note', '');
   if ($('dlg').showModal && !$('dlg').open) $('dlg').showModal();
@@ -699,6 +752,11 @@ $('flat').onchange = e => { $('app').classList.toggle('flat', e.target.checked);
 if (store.get('jphk-flat', '')) { $('flat').checked = true; $('app').classList.add('flat'); }
 if (!SR) note('呢個瀏覽器冇語音識別，請用 iPhone Safari 開。');
 render();
+(() => {
+  const a = store.get('jphk-autostart', ''); store.set('jphk-autostart', '');
+  const [side, t] = a.split('|');
+  if ((side === 'jp' || side === 'hk') && Date.now() - +t < 10000) { dlog('autostart after reload ' + side); setTimeout(() => toggleMic(side), 300); }
+})();
 (async () => {
   let k = store.get('jphk-key', '');
   if (!k) { k = await idbGet('jphk-key'); if (k) store.set('jphk-key', k); }
