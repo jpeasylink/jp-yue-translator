@@ -116,7 +116,7 @@ dialog textarea{width:100%;font:inherit;font-size:16px;min-height:84px;border:1p
 
 <dialog id="dlg">
   <form method="dialog" id="setForm">
-    <h2>設定 <small style="display:inline;font-size:12px;color:#888">版本 v27</small></h2>
+    <h2>設定 <small style="display:inline;font-size:12px;color:#888">版本 v28</small></h2>
     <label for="key">Anthropic API key</label>
     <input id="key" type="password" placeholder="sk-ant-..." autocomplete="off">
     <small>只會存喺呢部手機嘅瀏覽器入面，直接傳去 Anthropic。喺 platform.claude.com 開 key。</small>
@@ -155,6 +155,11 @@ dialog textarea{width:100%;font:inherit;font-size:16px;min-height:84px;border:1p
     <label for="ctxNote">補充資料（可以唔填）</label>
     <textarea id="ctxNote" placeholder="例如：我係做日本代購嘅，常見品牌 / 產品名 / 店名 / 人名…"></textarea>
     <small>寫低嘅嘢每次翻譯都會參考，令名稱同用字更準。</small>
+    <label>🎤 測試咪音量（直接讀咪，唔經語音識別；撳完講嘢 4 秒）</label>
+    <div style="display:flex;gap:8px;align-items:center;margin:6px 0 12px">
+      <button type="button" id="levelTest" style="background:#eee;color:#111">測試咪</button>
+      <span id="levelOut" style="font-size:13px"></span>
+    </div>
     <label>🐞 除錯記錄（咪唔work嗰陣撳「複製」貼俾 Claude）</label>
     <textarea id="dbgLog" readonly style="font-size:11px;min-height:140px;font-family:ui-monospace,monospace"></textarea>
     <div style="display:flex;gap:8px;margin:6px 0 12px">
@@ -703,6 +708,29 @@ $('setForm').onsubmit = () => {
   note(store.get('jphk-key', '') ? '設定已儲存，可以開始講。' : '未有 API key，翻譯唔到。');
 };
 $('setBtn').onclick = openSettings;
+// read the mic directly (no speech recognition) and show how loud it is, to tell a silent mic from a recognizer problem
+$('levelTest').onclick = async () => {
+  const out = $('levelOut'); out.textContent = '開緊咪…';
+  let stream, ctx;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    const tr = stream.getAudioTracks()[0];
+    dlog('levelTest track=' + (tr && tr.label) + ' muted=' + (tr && tr.muted) + ' state=' + (tr && tr.readyState));
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    await ctx.resume();
+    const an = ctx.createAnalyser(); an.fftSize = 2048; ctx.createMediaStreamSource(stream).connect(an);
+    const buf = new Float32Array(an.fftSize); let peak = 0; const t0 = Date.now();
+    await new Promise(res => (function tick() {
+      an.getFloatTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v));
+      peak = Math.max(peak, m); out.textContent = '講嘢… 音量 ' + Math.round(m * 100) + '（最高 ' + Math.round(peak * 100) + '）';
+      if (Date.now() - t0 < 4000) requestAnimationFrame(tick); else res();
+    })());
+    dlog('levelTest peak=' + peak.toFixed(3) + ' ctx=' + ctx.state);
+    out.textContent = peak > 0.02 ? '✅ 咪有聲（最高 ' + Math.round(peak * 100) + '）' : '❌ 咪係靜音（最高 ' + Math.round(peak * 100) + '）';
+  } catch (e) { dlog('levelTest failed ' + e.name + ' ' + e.message); out.textContent = '開唔到咪：' + e.message; }
+  try { stream && stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+  try { ctx && ctx.close(); } catch (e) {}
+};
 $('dbgCopy').onclick = () => {
   const t = DLOG.join('\n');
   (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => { $('dbgCopy').textContent = '已複製 ✓'; },
