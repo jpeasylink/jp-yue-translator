@@ -116,7 +116,7 @@ dialog textarea{width:100%;font:inherit;font-size:16px;min-height:84px;border:1p
 
 <dialog id="dlg">
   <form method="dialog" id="setForm">
-    <h2>設定 <small style="display:inline;font-size:12px;color:#888">版本 v22</small></h2>
+    <h2>設定 <small style="display:inline;font-size:12px;color:#888">版本 v23</small></h2>
     <label for="key">Anthropic API key</label>
     <input id="key" type="password" placeholder="sk-ant-..." autocomplete="off">
     <small>只會存喺呢部手機嘅瀏覽器入面，直接傳去 Anthropic。喺 platform.claude.com 開 key。</small>
@@ -487,7 +487,7 @@ function finish(side) {
   clearTimeout(timer);
   const text = (base + sess).trim();
   active = null; recGen++; clearTimeout(watchdog); clearTimeout(deafTimer); base = ''; sess = '';
-  try { rec && rec.stop(); } catch (e) {}
+  try { rec && rec.abort(); } catch (e) {}
   stopMic(side); $(side + 'Live').textContent = '';
   session('playback');
   if (text) translate(side, text);
@@ -498,6 +498,9 @@ function armTimer(side) {
   if (ms !== 'manual') timer = setTimeout(() => finish(side), +ms);
 }
 // one recognizer at a time; recGen makes events from an old one harmless
+// the recognizer that iPhone still holds the mic for, until its 'end' event arrives
+let recLive = null;
+const waitMicFree = () => new Promise(res => { const t0 = Date.now(); (function w() { if (!recLive || Date.now() - t0 > 2000) res(); else setTimeout(w, 100); })(); });
 let recGen = 0, started = false, failStarts = 0, watchdog = null, deafTimer = null, deafRuns = 0;
 // iPhone sometimes says the mic is on but never sends any words back: restart it,
 // and from the second try let iPhone pick the audio mode itself
@@ -508,7 +511,7 @@ function armDeaf(side, gen) {
     deafRuns++;
     diag('mic', '冇字返，重開 (' + deafRuns + ')');
     status(side, side === 'jp' ? 'マイク再接続中…' : '重新接駁咪…');
-    if (deafRuns >= 2) session(deafRuns % 2 ? 'auto' : 'play-and-record');
+    session(deafRuns % 2 ? 'auto' : 'play-and-record');
     try { rec && rec.abort(); } catch (e) {}   // onend restarts it
   }, 5000);
 }
@@ -520,7 +523,7 @@ function micFail(side, msg) {
 }
 function startRec(side) {
   const gen = ++recGen;
-  const r = rec = new SR();
+  const r = rec = recLive = new SR();
   r.lang = SIDES[side].lang;
   r.interimResults = true;
   r.continuous = true;
@@ -547,6 +550,7 @@ function startRec(side) {
     else if (e.error !== 'aborted' && e.error !== 'no-speech') note('語音識別出錯：' + e.error);
   };
   r.onend = () => {
+    if (recLive === r) recLive = null;
     if (gen !== recGen || active !== side) return;
     clearTimeout(watchdog); clearTimeout(deafTimer);
     diag('mic', '斷咗，重開 (' + (restarts + 1) + ')');
@@ -581,11 +585,11 @@ function toggleMic(side) {
   session('play-and-record');
   $(side + 'Mic').innerHTML = STOP; $(side + 'Mic').classList.add('on'); $(side + 'Cancel').hidden = false; $(side + 'Form').classList.add('rec');
   status(side, SIDES[side].prep); note('');
-  // give iPhone a moment to switch the audio over to the mic
-  setTimeout(() => {
+  // wait until the last recording has really let go of the mic, then give iPhone a moment to switch audio over
+  waitMicFree().then(() => setTimeout(() => {
     if (gen !== recGen || active !== side) return;
     try { startRec(side); } catch (e) { micFail(side, '開唔到咪：' + e.message); }
-  }, 300);
+  }, 400));
 }
 
 // --- settings ---
