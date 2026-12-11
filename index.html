@@ -116,7 +116,7 @@ dialog textarea{width:100%;font:inherit;font-size:16px;min-height:84px;border:1p
 
 <dialog id="dlg">
   <form method="dialog" id="setForm">
-    <h2>設定 <small style="display:inline;font-size:12px;color:#888">版本 v25</small></h2>
+    <h2>設定 <small style="display:inline;font-size:12px;color:#888">版本 v26</small></h2>
     <label for="key">Anthropic API key</label>
     <input id="key" type="password" placeholder="sk-ant-..." autocomplete="off">
     <small>只會存喺呢部手機嘅瀏覽器入面，直接傳去 Anthropic。喺 platform.claude.com 開 key。</small>
@@ -130,6 +130,11 @@ dialog textarea{width:100%;font:inherit;font-size:16px;min-height:84px;border:1p
     <select id="effort">
       <option value="medium">準確優先（建議，慢 1–2 秒）</option>
       <option value="low">速度優先</option>
+    </select>
+    <label for="micMode">咪模式（錄第二句冇反應就轉另一個試）</label>
+    <select id="micMode">
+      <option value="short">A：逐句聽（建議）</option>
+      <option value="cont">B：一直聽（舊方式）</option>
     </select>
     <label for="silence">停頓幾耐先開始翻譯</label>
     <select id="silence">
@@ -546,12 +551,12 @@ function startRec(side) {
   const r = rec = recLive = new SR();
   r.lang = SIDES[side].lang;
   r.interimResults = true;
-  r.continuous = true;
+  r.continuous = store.get('jphk-micmode', 'short') === 'cont';
   r.maxAlternatives = 1;
   sess = ''; started = false;
   const ok = () => { if (gen !== recGen || active !== side) return; if (!started) { diag('mic', '開咗'); armDeaf(side, gen); } started = true; failStarts = 0; status(side, SIDES[side].listen); };
   r.onstart = r.onaudiostart = r.onspeechstart = ok;
-  dlog('SR#' + gen + ' new lang=' + r.lang);
+  dlog('SR#' + gen + ' new lang=' + r.lang + ' continuous=' + r.continuous);
   for (const ev of ['start','audiostart','soundstart','speechstart','speechend','soundend','audioend','nomatch','end'])
     r.addEventListener(ev, () => dlog('SR#' + gen + ' ' + ev + (gen !== recGen ? ' (old)' : '')));
   r.addEventListener('result', e => { let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; dlog('SR#' + gen + ' result ' + t.length + '字' + (e.results.length && e.results[e.results.length - 1].isFinal ? ' final' : '')); });
@@ -628,6 +633,7 @@ function openSettings() {
   $('silence').value = silenceMs();
   $('extras').checked = store.get('jphk-extras', '1') === '1';
   $('effort').value = store.get('jphk-effort', 'medium');
+  $('micMode').value = store.get('jphk-micmode', 'short');
   $('voiceInfo').textContent = voiceInfo();
   $('ctxNote').value = store.get('jphk-note', '');
   if ($('dlg').showModal && !$('dlg').open) $('dlg').showModal();
@@ -638,6 +644,7 @@ $('setForm').onsubmit = () => {
   store.set('jphk-silence', $('silence').value);
   store.set('jphk-extras', $('extras').checked ? '1' : '0');
   store.set('jphk-effort', $('effort').value);
+  store.set('jphk-micmode', $('micMode').value);
   store.set('jphk-note', $('ctxNote').value);
   idbSet('jphk-key', $('key').value.trim());
   note(store.get('jphk-key', '') ? '設定已儲存，可以開始講。' : '未有 API key，翻譯唔到。');
