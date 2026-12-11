@@ -116,7 +116,7 @@ dialog textarea{width:100%;font:inherit;font-size:16px;min-height:84px;border:1p
 
 <dialog id="dlg">
   <form method="dialog" id="setForm">
-    <h2>設定 <small style="display:inline;font-size:12px;color:#888">版本 v23</small></h2>
+    <h2>設定 <small style="display:inline;font-size:12px;color:#888">版本 v24</small></h2>
     <label for="key">Anthropic API key</label>
     <input id="key" type="password" placeholder="sk-ant-..." autocomplete="off">
     <small>只會存喺呢部手機嘅瀏覽器入面，直接傳去 Anthropic。喺 platform.claude.com 開 key。</small>
@@ -440,11 +440,12 @@ function speak(text, side) {
   // iPhone drops an utterance queued right after cancel(), so wait a moment
   // if the chosen voice never starts, retry once with only the language set
   let started = false; u.onstart = () => { started = true; };
+  u.onend = () => { if (!active) session('auto'); };
   setTimeout(() => { speechSynthesis.resume(); speechSynthesis.speak(u); }, 150);
   if (v) setTimeout(() => {
     if (started || speechSynthesis.speaking) return;
     speechSynthesis.cancel();
-    const u2 = new SpeechSynthesisUtterance(text); u2.lang = SIDES[side].lang; u2.volume = 1; u2.onerror = u.onerror;
+    const u2 = new SpeechSynthesisUtterance(text); u2.lang = SIDES[side].lang; u2.volume = 1; u2.onerror = u.onerror; u2.onend = u.onend;
     setTimeout(() => speechSynthesis.speak(u2), 150);
   }, 2000);
 }
@@ -479,7 +480,6 @@ function cancelRec(side) {
   active = null; recGen++; clearTimeout(timer); clearTimeout(watchdog); clearTimeout(deafTimer); base = ''; sess = '';
   try { rec && rec.abort(); } catch (e) {}
   stopMic(side); $(side + 'Live').textContent = '';
-  session('playback');
   note(side === 'jp' ? 'キャンセルしました' : '已取消，冇翻譯');
 }
 function finish(side) {
@@ -489,7 +489,6 @@ function finish(side) {
   active = null; recGen++; clearTimeout(watchdog); clearTimeout(deafTimer); base = ''; sess = '';
   try { rec && rec.abort(); } catch (e) {}
   stopMic(side); $(side + 'Live').textContent = '';
-  session('playback');
   if (text) translate(side, text);
 }
 function armTimer(side) {
@@ -511,7 +510,7 @@ function armDeaf(side, gen) {
     deafRuns++;
     diag('mic', '冇字返，重開 (' + deafRuns + ')');
     status(side, side === 'jp' ? 'マイク再接続中…' : '重新接駁咪…');
-    session(deafRuns % 2 ? 'auto' : 'play-and-record');
+    session(deafRuns % 2 ? 'play-and-record' : 'auto');
     try { rec && rec.abort(); } catch (e) {}   // onend restarts it
   }, 5000);
 }
@@ -519,7 +518,7 @@ function micFail(side, msg) {
   active = null; recGen++; clearTimeout(timer); clearTimeout(watchdog); clearTimeout(deafTimer);
   try { rec && rec.abort(); } catch (e) {}
   stopMic(side); $(side + 'Live').textContent = '';
-  session('playback'); note(msg);
+  note(msg);
 }
 function startRec(side) {
   const gen = ++recGen;
@@ -582,7 +581,7 @@ function toggleMic(side) {
   const gen = ++recGen; clearTimeout(watchdog); clearTimeout(deafTimer);
   try { rec && rec.abort(); } catch (e) {}
   active = side; base = ''; sess = ''; restarts = 0; failStarts = 0; deafRuns = 0;
-  session('play-and-record');
+  session('auto');
   $(side + 'Mic').innerHTML = STOP; $(side + 'Mic').classList.add('on'); $(side + 'Cancel').hidden = false; $(side + 'Form').classList.add('rec');
   status(side, SIDES[side].prep); note('');
   // wait until the last recording has really let go of the mic, then give iPhone a moment to switch audio over
