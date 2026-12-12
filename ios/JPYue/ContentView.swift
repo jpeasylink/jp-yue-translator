@@ -99,6 +99,10 @@ struct HalfView: View {
     @State private var input = ""
     @State private var focused = false
     @State private var editFocused = false
+    /// the in-app keyboard is open: "input" for the text box, "edit" for fixing a line
+    @State private var soft: String?
+    /// the other person's half uses the in-app keyboard, facing them (not for Cantonese, which is me)
+    private var useSoft: Bool { side == .jp && L != .yue }
     @State private var editing: Msg?
     @State private var editText = ""
     @State private var editField = "src"
@@ -145,6 +149,10 @@ struct HalfView: View {
                 .onChange(of: model.history) { _, h in
                     if let last = h.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
                 }
+                .onChange(of: soft) { _, _ in
+                    if let id = editing?.id { proxy.scrollTo(id, anchor: .bottom) }
+                    else if let last = model.history.last { proxy.scrollTo(last.id, anchor: .bottom) }
+                }
             }
             if let t = model.live[side], !t.isEmpty {
                 HStack(alignment: .top, spacing: 8) {
@@ -155,7 +163,12 @@ struct HalfView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
             }
-            inputBar
+            if soft == "edit", let m = editing { editor(m) } else { inputBar }
+            if let s = soft {
+                SoftKeyboard(lang: L, text: s == "edit" ? $editText : $input, accent: accent,
+                             onDone: { if s == "edit" { saveEdit() } else { send() } },
+                             onHide: { if s == "edit" { editing = nil }; soft = nil })
+            }
         }
         .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -166,7 +179,7 @@ struct HalfView: View {
 
     /// the top half turns upright while the other person types, so they can take the phone and use the keyboard
     private func reportTyping() {
-        if side == .jp { model.topTyping = focused || editing != nil }
+        if side == .jp { model.topTyping = !useSoft && (focused || editing != nil) }
     }
 
     private var header: some View {
@@ -207,8 +220,23 @@ struct HalfView: View {
                 }
             }
             HStack(spacing: 6) {
-                LangField(text: $input, lang: L, placeholder: side.placeholder, focused: $focused, onSubmit: send)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if useSoft {
+                    Button { soft = "input" } label: {
+                        HStack(spacing: 1) {
+                            Text(input.isEmpty ? side.placeholder : input)
+                                .foregroundStyle(input.isEmpty ? Color(white: 0.45) : .white)
+                                .lineLimit(1).truncationMode(.head)
+                            if soft == "input" { Rectangle().fill(accent).frame(width: 2, height: 20) }
+                            Spacer(minLength: 0)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    LangField(text: $input, lang: L, placeholder: side.placeholder, focused: $focused, onSubmit: send)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
                 if !input.isEmpty {
                     Button(action: send) {
                         Image(systemName: "arrow.up.circle.fill").font(.system(size: 26)).foregroundStyle(accent)
@@ -218,7 +246,7 @@ struct HalfView: View {
             .padding(.leading, 16).padding(.trailing, 8)
             .frame(height: 48)
             .background(Theme.card, in: Capsule())
-            Button { focused = false; model.tapMic(side) } label: {
+            Button { focused = false; soft = nil; model.tapMic(side) } label: {
                 Image(systemName: recording ? "stop.fill" : "mic.fill")
                     .font(.system(size: 22, weight: .semibold))
                     .frame(width: 58, height: 58)
@@ -233,6 +261,7 @@ struct HalfView: View {
         let v = input
         input = ""
         focused = false
+        soft = nil
         model.translate(side, v)
     }
 
@@ -240,7 +269,7 @@ struct HalfView: View {
         editField = field
         editText = field == "src" ? m.src : m.out
         editing = m
-        editFocused = true
+        if useSoft { soft = "edit" } else { editFocused = true }
     }
 
     private func saveEdit() {
@@ -251,6 +280,7 @@ struct HalfView: View {
             }
         }
         editFocused = false
+        soft = nil
         editing = nil
     }
 
@@ -260,12 +290,22 @@ struct HalfView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(editField == "src" ? L.t("聞き取りを修正", "改返講咗乜", "Fix what was heard") : L.t("翻訳を修正", "改翻譯", "Fix the translation"))
                 .font(.caption.weight(.semibold)).foregroundStyle(accent)
-            LangField(text: $editText, lang: L, placeholder: "", focused: $editFocused, returnKey: .done, onSubmit: saveEdit)
-                .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40)
+            Group {
+                if useSoft {
+                    HStack(spacing: 1) {
+                        Text(editText).foregroundStyle(.white).lineLimit(2).truncationMode(.head)
+                        Rectangle().fill(accent).frame(width: 2, height: 20)
+                        Spacer(minLength: 0)
+                    }
+                } else {
+                    LangField(text: $editText, lang: L, placeholder: "", focused: $editFocused, returnKey: .done, onSubmit: saveEdit)
+                }
+            }
+                .frame(maxWidth: .infinity, minHeight: 40)
                 .padding(.horizontal, 12)
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
             HStack {
-                Button(L.t("やめる", "取消", "Cancel")) { editFocused = false; editing = nil }
+                Button(L.t("やめる", "取消", "Cancel")) { editFocused = false; soft = nil; editing = nil }
                     .foregroundStyle(Theme.muted)
                 Spacer()
                 Button(editField == "src" ? L.t("再翻訳", "重新翻譯", "Translate again") : L.t("保存", "儲存", "Save"), action: saveEdit)
@@ -305,7 +345,7 @@ struct HalfView: View {
     @ViewBuilder
     private func row(_ m: Msg, last: Bool) -> some View {
         let mine = m.from == side
-        if editing?.id == m.id {
+        if editing?.id == m.id && soft != "edit" {
             editor(m)
         } else if m.skipped == true {
             HStack(spacing: 6) {
@@ -452,7 +492,7 @@ struct SettingsView: View {
                 Section {
                     TextEditor(text: $note).frame(minHeight: 90)
                 } header: { Text("補充資料（可以唔填）") } footer: { Text("品牌、產品名、店名、人名等，每次翻譯都會參考。") }
-                Section { Text("iOS 版 1.0 (10)").foregroundStyle(.secondary) }
+                Section { Text("iOS 版 1.0 (11)").foregroundStyle(.secondary) }
             }
             .navigationTitle("設定")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
