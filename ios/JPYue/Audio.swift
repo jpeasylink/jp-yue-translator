@@ -4,10 +4,12 @@ import Speech
 /// Apple's speech recognizer fed from the mic: the same engine as keyboard dictation.
 final class SpeechInput {
     private let engine = AVAudioEngine()
-    private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var task: SFSpeechRecognitionTask?
+    private var requests: [SFSpeechAudioBufferRecognitionRequest] = []
+    private var tasks: [SFSpeechRecognitionTask] = []
     private var gen = 0
-    private(set) var text = ""
+    /// text heard so far, by locale
+    private(set) var texts: [String: String] = [:]
+    var text: String { texts.values.first ?? "" }
 
     static func askPermission() async -> String? {
         let speech = await withCheckedContinuation { c in
@@ -19,62 +21,85 @@ final class SpeechInput {
         return nil
     }
 
-    /// onText: the text heard so far; onEnd: the recognizer stopped by itself (error message or nil)
     func start(locale: String, onText: @escaping (String) -> Void, onEnd: @escaping (String?) -> Void) throws {
+        try start(locales: [locale], onText: { onText($0[locale] ?? "") }, onEnd: onEnd)
+    }
+
+    /// The same mic sound goes to one recognizer per locale (auto language mode uses Japanese and Cantonese together).
+    /// onText: the text heard so far, by locale; onEnd: every recognizer stopped by itself (error message or nil)
+    func start(locales: [String], onText: @escaping ([String: String]) -> Void, onEnd: @escaping (String?) -> Void) throws {
         stop()
         gen += 1
         let myGen = gen
-        text = ""
-        guard let rec = SFSpeechRecognizer(locale: Locale(identifier: locale)) else {
-            throw NSError(domain: "jpyue", code: 1, userInfo: [NSLocalizedDescriptionKey: "部機冇呢種語言嘅語音識別（\(locale)）"])
-        }
-        guard rec.isAvailable else {
-            throw NSError(domain: "jpyue", code: 2, userInfo: [NSLocalizedDescriptionKey: "語音識別暫時用唔到，檢查下網絡"])
+        texts = [:]
+        var recs: [(String, SFSpeechRecognizer)] = []
+        for l in locales {
+            guard let rec = SFSpeechRecognizer(locale: Locale(identifier: l)) else {
+                throw NSError(domain: "jpyue", code: 1, userInfo: [NSLocalizedDescriptionKey: "部機冇呢種語言嘅語音識別（\(l)）"])
+            }
+            guard rec.isAvailable else {
+                throw NSError(domain: "jpyue", code: 2, userInfo: [NSLocalizedDescriptionKey: "語音識別暫時用唔到，檢查下網絡"])
+            }
+            recs.append((l, rec))
         }
         try AudioRoute.configure()
 
-        let req = SFSpeechAudioBufferRecognitionRequest()
-        req.shouldReportPartialResults = true
-        req.addsPunctuation = true
-        request = req
+        let reqs = recs.map { _ -> SFSpeechAudioBufferRecognitionRequest in
+            let r = SFSpeechAudioBufferRecognitionRequest()
+            r.shouldReportPartialResults = true
+            r.addsPunctuation = true
+            return r
+        }
+        requests = reqs
 
         let input = engine.inputNode
         let fmt = input.outputFormat(forBus: 0)
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: fmt) { buf, _ in req.append(buf) }
+        input.installTap(onBus: 0, bufferSize: 1024, format: fmt) { buf, _ in reqs.forEach { $0.append(buf) } }
         engine.prepare()
         try engine.start()
 
-        task = rec.recognitionTask(with: req) { [weak self] result, error in
-            DispatchQueue.main.async {
-                guard let self, self.gen == myGen else { return }
-                if let r = result {
-                    self.text = r.bestTranscription.formattedString
-                    onText(self.text)
-                }
-                if error != nil || (result?.isFinal ?? false) {
-                    let msg = (error as NSError?).map { e -> String? in
-                        // 1110: no speech; 216/301: cancelled
-                        if [1110, 216, 301].contains(e.code) { return nil }
-                        return e.localizedDescription
-                    } ?? nil
-                    self.stopEngine()
-                    onEnd(msg)
+        var ended = 0
+        var lastErr: String?
+        for (k, (l, rec)) in recs.enumerated() {
+            let t = rec.recognitionTask(with: reqs[k]) { [weak self] result, error in
+                DispatchQueue.main.async {
+                    guard let self, self.gen == myGen else { return }
+                    if let r = result {
+                        self.texts[l] = r.bestTranscription.formattedString
+                        onText(self.texts)
+                    }
+                    if error != nil || (result?.isFinal ?? false) {
+                        if let e = error as NSError?, ![1110, 216, 301].contains(e.code) { lastErr = e.localizedDescription }
+                        ended += 1
+                        if ended == recs.count {
+                            self.stopEngine()
+                            onEnd(lastErr)
+                        }
+                    }
                 }
             }
+            tasks.append(t)
         }
     }
 
-    /// Stops listening and returns what was heard.
+    /// Stops listening and returns what was heard (the first locale's text).
     @discardableResult
     func stop() -> String {
-        gen += 1
-        request?.endAudio()
-        task?.cancel()
-        task = nil
-        request = nil
-        stopEngine()
+        stopAll()
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Stops listening and returns what was heard, by locale.
+    @discardableResult
+    func stopAll() -> [String: String] {
+        gen += 1
+        requests.forEach { $0.endAudio() }
+        tasks.forEach { $0.cancel() }
+        tasks = []
+        requests = []
+        stopEngine()
+        return texts.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
     private func stopEngine() {

@@ -22,7 +22,7 @@ struct HistoryView: View {
     var body: some View {
         NavigationStack {
             List {
-                let now = model.history.filter { $0.done && !$0.failed }
+                let now = model.history.filter { $0.done && !$0.failed && $0.skipped != true }
                 if !now.isEmpty && matches(now, model.currentSummary) {
                     Section("而家呢段") {
                         NavigationLink { ConvoDetail(convoID: nil) } label: {
@@ -67,7 +67,7 @@ struct ConvoDetail: View {
     @State private var error = ""
 
     private var convo: Convo? { convoID.flatMap { id in model.convos.first { $0.id == id } } }
-    private var msgs: [Msg] { convo?.msgs ?? model.history.filter { $0.done && !$0.failed } }
+    private var msgs: [Msg] { convo?.msgs ?? model.history.filter { $0.done && !$0.failed && $0.skipped != true } }
     private var summary: String { convo?.summary ?? model.currentSummary }
     private var date: Date { convo?.date ?? msgs.first?.at ?? Date() }
 

@@ -13,11 +13,14 @@ final class AppModel: ObservableObject {
     @Published var handsFree = UserDefaults.standard.flag(K.handsFree, false) {
         didSet {
             d.set(handsFree, forKey: K.handsFree)
-            note = handsFree ? "免撳掣對話：撳一次咪開始，之後會自動輪流聽" : ""
-            if !handsFree { idleTask?.cancel() }
+            note = handsFree ? "自動對話：撳任何一個咪開始，之後一直聽，自動分日文定廣東話，邊個講都得" : ""
+            if !handsFree { idleTask?.cancel(); if autoActive { cancelAuto() } }
         }
     }
     private var idleTask: Task<Void, Never>?
+    /// auto language mode: listening to both languages at once
+    @Published var autoActive = false
+    private var detecting = false
     private var translating = false
     private var silenceTask: Task<Void, Never>?
     private var askedPermission = false
@@ -43,6 +46,10 @@ final class AppModel: ObservableObject {
     // MARK: mic
 
     func tapMic(_ side: Side) {
+        if handsFree {
+            if autoActive { finishAuto() } else if active == nil { if detecting { return }; Task { await startAuto() } }
+            return
+        }
         if active == side { finish(side); return }
         if let a = active { cancel(a, quiet: true) }
         Task { await start(side) }
@@ -90,20 +97,101 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// hands-free: after a translation has been read out, listen to the other person
+    /// hands-free: after a translation has been read out, listen again (both languages)
     private func autoListen(_ side: Side) {
-        guard handsFree, active == nil, !translating else { return }
+        guard handsFree, active == nil, !autoActive, !translating, !detecting else { return }
         Task {
             try? await Task.sleep(nanoseconds: 300_000_000)
-            guard handsFree, active == nil, !translating else { return }
-            await start(side)
-            guard active == side else { return }
-            idleTask?.cancel()
-            idleTask = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 15_000_000_000)
-                guard let self, !Task.isCancelled, self.active == side, (self.live[side] ?? "").isEmpty else { return }
-                self.cancel(side, quiet: true)
-                self.note = "冇人講嘢，自動對話暫停咗（撳咪繼續）"
+            guard handsFree, active == nil, !autoActive, !translating, !detecting else { return }
+            await startAuto()
+        }
+    }
+
+    // MARK: auto language mode
+
+    private func setAutoStatus(_ jp: String?, _ hk: String?) { status[.jp] = jp; status[.hk] = hk }
+
+    private func startAuto() async {
+        if !askedPermission {
+            if let err = await SpeechInput.askPermission() { note = err; return }
+            askedPermission = true
+        }
+        speaker.stop()
+        autoActive = true
+        heard = false
+        setAutoStatus("聞いています（自動判別）", "聽緊（自動分語言）")
+        do {
+            try speech.start(locales: [Side.jp.locale, Side.hk.locale], onText: { [weak self] t in
+                guard let self, self.autoActive else { return }
+                if t.values.contains(where: { !$0.isEmpty }) { self.heard = true }
+                self.idleTask?.cancel()
+                self.armAutoSilence()
+            }, onEnd: { [weak self] err in
+                guard let self, self.autoActive else { return }
+                if let err { self.note = "語音識別：\(err)" }
+                self.finishAuto()
+            })
+        } catch {
+            autoActive = false
+            setAutoStatus(nil, nil)
+            note = "開唔到咪：\(error.localizedDescription)"
+            return
+        }
+        idleTask?.cancel()
+        idleTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            guard let self, !Task.isCancelled, self.autoActive, !self.heard else { return }
+            self.cancelAuto()
+            self.note = "冇人講嘢，自動對話暫停咗（撳咪繼續）"
+        }
+    }
+    private var heard = false
+
+    private func armAutoSilence() {
+        silenceTask?.cancel()
+        let secs = max(d.num(K.silence, 3), 1.5)
+        silenceTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(secs * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.finishAuto()
+        }
+    }
+
+    func cancelAuto() {
+        guard autoActive else { return }
+        silenceTask?.cancel()
+        idleTask?.cancel()
+        speech.stop()
+        autoActive = false
+        setAutoStatus(nil, nil)
+    }
+
+    func finishAuto() {
+        guard autoActive else { return }
+        silenceTask?.cancel()
+        idleTask?.cancel()
+        let t = speech.stopAll()
+        autoActive = false
+        let ja = t[Side.jp.locale] ?? "", yue = t[Side.hk.locale] ?? ""
+        guard !(ja.isEmpty && yue.isEmpty) else { setAutoStatus(nil, nil); autoListen(.jp); return }
+        // only one recognizer heard anything: that is the language
+        if yue.isEmpty { setAutoStatus(nil, nil); translate(.jp, ja); return }
+        if ja.isEmpty { setAutoStatus(nil, nil); translate(.hk, yue); return }
+        detecting = true
+        setAutoStatus("判別中…", "分緊係咩語言…")
+        Task {
+            let prompt = Claude.detectPrompt(ja: ja, yue: yue, history: history)
+            let r = (try? await Claude.stream(prompt, model: "claude-haiku-5-5", onText: { _ in })) ?? ""
+            detecting = false
+            setAutoStatus(nil, nil)
+            let w = r.uppercased()
+            if w.contains("NONE") { autoListen(.jp); return }
+            if w.contains("YUE") { translate(.hk, yue) }
+            else if w.contains("JA") { translate(.jp, ja) }
+            else {
+                // could not ask Claude: Japanese text with kana is most likely Japanese
+                let kana = ja.unicodeScalars.filter { (0x3040...0x30FF).contains($0.value) }.count
+                translate(kana * 3 >= ja.count ? .jp : .hk, kana * 3 >= ja.count ? ja : yue)
             }
         }
     }
@@ -154,11 +242,18 @@ final class AppModel: ObservableObject {
                     self.update(id) { $0.out = Claude.splitGuess(t).out }
                 }
                 let g = Claude.splitGuess(raw)
-                update(id) { $0.out = g.out; $0.guess = g.guess; $0.done = true }
-                save()
                 translating = false
                 status[side] = nil
                 let next = side.other
+                if g.out.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<skip>") {
+                    // only a backchannel like はい: nothing to translate or read out, keep listening
+                    update(id) { $0.out = ""; $0.guess = ""; $0.done = true; $0.skipped = true }
+                    save()
+                    autoListen(next)
+                    return
+                }
+                update(id) { $0.out = g.out; $0.guess = g.guess; $0.done = true }
+                save()
                 if d.flag(K.speak, true) {
                     speaker.speak(g.out, side: side.other) { [weak self] in self?.autoListen(next) }
                 } else {
@@ -235,7 +330,7 @@ final class AppModel: ObservableObject {
 
     /// keep the conversation in the history list, then start a new one
     func clear() {
-        let msgs = history.filter { $0.done && !$0.failed }
+        let msgs = history.filter { $0.done && !$0.failed && $0.skipped != true }
         if !msgs.isEmpty {
             convos.insert(Convo(date: msgs.first?.at ?? Date(), topic: d.str(K.topic, "general"), msgs: msgs, summary: currentSummary), at: 0)
             saveConvos()
@@ -254,7 +349,7 @@ final class AppModel: ObservableObject {
 
     /// convoID nil = the conversation on screen now
     func summarize(_ convoID: UUID?) async throws {
-        let msgs = convoID.flatMap { id in convos.first { $0.id == id }?.msgs } ?? history.filter { $0.done && !$0.failed }
+        let msgs = convoID.flatMap { id in convos.first { $0.id == id }?.msgs } ?? history.filter { $0.done && !$0.failed && $0.skipped != true }
         guard !msgs.isEmpty else { return }
         let lines = msgs.map { ($0.from == .jp ? "日本人" : "香港人") + "：" + $0.src + "（譯：" + $0.out + "）" }.joined(separator: "\n")
         let prompt = """

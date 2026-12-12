@@ -69,6 +69,18 @@ enum Claude {
                 String(t[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
+    /// Auto language mode: both recognizers heard the same sound; which language was it?
+    static func detectPrompt(ja: String, yue: String, history: [Msg]) -> String {
+        let ctx = history.filter { $0.done && !$0.failed && $0.skipped != true }.suffix(4)
+            .map { ($0.from == .jp ? "JA" : "YUE") + ": " + $0.src }.joined(separator: "\n")
+        var p = "A phone listened to one utterance in a face-to-face conversation between a Japanese speaker and a Hong Kong Cantonese speaker. "
+        p += "Two speech recognizers ran on the same sound: one set to Japanese, one set to Cantonese. The one set to the wrong language produces nonsense or a forced transliteration.\n"
+        if !ctx.isEmpty { p += "Recent lines:\n<context>\n\(ctx)\n</context>\n" }
+        p += "<japanese_recognizer>\(ja)</japanese_recognizer>\n<cantonese_recognizer>\(yue)</cantonese_recognizer>\n"
+        p += "Which language was actually spoken? Reply with exactly one word: JA, YUE, or NONE (only noise, nothing meaningful)."
+        return p
+    }
+
     static func buildPrompt(from: Side, text: String, history: [Msg]) -> String {
         let d = UserDefaults.standard
         let ctx = history.filter { $0.done && !$0.out.isEmpty && !$0.failed }.suffix(10)
@@ -88,6 +100,10 @@ enum Claude {
         if !topic.isEmpty { p += "Setting: \(topic)\n" }
         if !extra.isEmpty { p += "Background notes from the user (names, products, terms to use):\n\(extra)\n" }
         if !ctx.isEmpty { p += "Recent conversation for context (earlier lines, already translated):\n<context>\n\(ctx)\n</context>\n" }
+        if from == .jp {
+            p += "The Cantonese speaker sometimes answers in short Japanese backchannels (相槌) such as はい、ええ、うん、そうですね、なるほど、そうなんですね while the other person talks. If such a backchannel is mixed into the speech, leave it out of the translation.\n"
+            p += "If the whole speech is ONLY a backchannel or acknowledgement that adds nothing (and is not an answer to a question in the context, e.g. はい answering \"do you need a bag?\" IS an answer and must be translated), reply with exactly <skip> and nothing else.\n"
+        }
         p += "\nReply with ONLY the translation, no quotes, notes or romanization.\n"
         p += "Exception: if the recognized text looks misheard in a way that matters (a likely wrong word, name or number) and you had to guess, put the translation of your best guess first, then a new last line starting with \"??\" followed by your corrected version of what the speaker most likely said, in the speaker's own language. Do not add this line when you are reasonably sure.\n\n"
         p += "<speech>\n\(text)\n</speech>"

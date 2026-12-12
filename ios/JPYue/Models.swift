@@ -24,6 +24,8 @@ struct Msg: Codable, Identifiable, Equatable {
     var out: String = ""
     var done = false
     var failed = false
+    /// only a backchannel like はい／なるほど: not translated or read out
+    var skipped: Bool? = nil
     /// what the AI thinks was really said, when speech was likely misheard
     var guess = ""
     /// back-translation of the Japanese, for the Cantonese speaker to check

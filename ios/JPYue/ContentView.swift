@@ -101,7 +101,7 @@ struct HalfView: View {
     @State private var editField = "src"
 
     private var accent: Color { Theme.accent(side) }
-    private var recording: Bool { model.active == side }
+    private var recording: Bool { model.active == side || model.autoActive }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -174,7 +174,7 @@ struct HalfView: View {
     private var inputBar: some View {
         HStack(spacing: 10) {
             if recording {
-                Button { model.cancel(side) } label: {
+                Button { if model.autoActive { model.cancelAuto() } else { model.cancel(side) } } label: {
                     Image(systemName: "xmark").font(.system(size: 15, weight: .semibold))
                         .frame(width: 44, height: 44)
                         .background(Theme.card, in: Circle())
@@ -244,7 +244,14 @@ struct HalfView: View {
     @ViewBuilder
     private func row(_ m: Msg, last: Bool) -> some View {
         let mine = m.from == side
-        if mine {
+        if m.skipped == true {
+            HStack(spacing: 6) {
+                Image(systemName: "ellipsis.bubble").font(.caption2)
+                Text("\(m.src)　" + (side == .jp ? "（相槌・翻訳なし）" : "（應聲，已略過）")).font(.caption)
+            }
+            .foregroundStyle(Theme.faint)
+            .frame(maxWidth: .infinity, alignment: .center)
+        } else if mine {
             // what I said: a tinted card on the right, translation small underneath
             VStack(alignment: .leading, spacing: 6) {
                 Text(m.src).font(.body.weight(.medium)).foregroundStyle(.white)
@@ -360,7 +367,7 @@ struct SettingsView: View {
                 Section {
                     TextEditor(text: $note).frame(minHeight: 90)
                 } header: { Text("補充資料（可以唔填）") } footer: { Text("品牌、產品名、店名、人名等，每次翻譯都會參考。") }
-                Section { Text("iOS 版 1.0 (4)").foregroundStyle(.secondary) }
+                Section { Text("iOS 版 1.0 (5)").foregroundStyle(.secondary) }
             }
             .navigationTitle("設定")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
