@@ -221,6 +221,8 @@ struct HalfView: View {
                         .foregroundStyle(Theme.muted)
                 }
             }
+            // the other person can't type or edit: if it's wrong, they record again
+            if side == .jp { Spacer() } else {
             HStack(spacing: 6) {
                 if useSoft {
                     Button { soft = "input" } label: {
@@ -248,6 +250,7 @@ struct HalfView: View {
             .padding(.leading, 16).padding(.trailing, 8)
             .frame(height: 48)
             .background(Theme.card, in: Capsule())
+            }
             Button { focused = false; soft = nil; model.tapMic(side) } label: {
                 Image(systemName: recording ? "stop.fill" : "mic.fill")
                     .font(.system(size: 22, weight: .semibold))
@@ -371,7 +374,7 @@ struct HalfView: View {
                         Spacer()
                         // recordings are only for me (the bottom side)
                         if side == .hk, let a = m.audio { iconButton("waveform") { model.speaker.playClip(a, side: side) } }
-                        iconButton("pencil") { startEdit(m, "src") }
+                        if side == .hk { iconButton("pencil") { startEdit(m, "src") } }
                     }
                 }
             }
@@ -394,7 +397,7 @@ struct HalfView: View {
                         Spacer()
                         if side == .hk, let a = m.audio { iconButton("waveform") { model.speaker.playClip(a, side: side) } }
                         iconButton("speaker.wave.2") { model.speaker.speak(m.out, side: side, lang: m.outLang) }
-                        iconButton("pencil") { startEdit(m, "out") }
+                        if side == .hk { iconButton("pencil") { startEdit(m, "out") } }
                     }
                 }
             }
@@ -494,7 +497,7 @@ struct SettingsView: View {
                 Section {
                     TextEditor(text: $note).frame(minHeight: 90)
                 } header: { Text("補充資料（可以唔填）") } footer: { Text("品牌、產品名、店名、人名等，每次翻譯都會參考。") }
-                Section { Text("iOS 版 1.0 (15)").foregroundStyle(.secondary) }
+                Section { Text("iOS 版 1.0 (16)").foregroundStyle(.secondary) }
             }
             .navigationTitle("設定")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
