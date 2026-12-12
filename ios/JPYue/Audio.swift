@@ -27,7 +27,8 @@ final class SpeechInput {
 
     /// The same mic sound goes to one recognizer per locale (auto language mode uses Japanese and Cantonese together).
     /// onText: the text heard so far, by locale; onEnd: every recognizer stopped by itself (error message or nil)
-    func start(locales: [String], onText: @escaping ([String: String]) -> Void, onEnd: @escaping (String?) -> Void) throws {
+    /// subtitles: keep other apps' sound playing (a podcast), and recognize on the device when it can (no one-minute limit)
+    func start(locales: [String], subtitles: Bool = false, onText: @escaping ([String: String]) -> Void, onEnd: @escaping (String?) -> Void) throws {
         stop()
         gen += 1
         let myGen = gen
@@ -42,12 +43,14 @@ final class SpeechInput {
             }
             recs.append((l, rec))
         }
-        try AudioRoute.configure()
+        if subtitles { try AudioRoute.configureForListening() } else { try AudioRoute.configure() }
 
-        let reqs = recs.map { _ -> SFSpeechAudioBufferRecognitionRequest in
+        let reqs = recs.map { (_, rec) -> SFSpeechAudioBufferRecognitionRequest in
             let r = SFSpeechAudioBufferRecognitionRequest()
             r.shouldReportPartialResults = true
             r.addsPunctuation = true
+            if subtitles && rec.supportsOnDeviceRecognition { r.requiresOnDeviceRecognition = true }
+            if subtitles { r.taskHint = .dictation }
             return r
         }
         requests = reqs
@@ -125,6 +128,14 @@ enum AudioRoute {
         } else {
             try? s.overrideOutputAudioPort(.none)
         }
+    }
+
+    /// subtitle mode: only listen, and let a podcast in another app keep playing
+    static func configureForListening() throws {
+        let s = AVAudioSession.sharedInstance()
+        try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .mixWithOthers])
+        try s.setActive(true)
+        if let mic = s.availableInputs?.first(where: { $0.portType == .builtInMic }) { try? s.setPreferredInput(mic) }
     }
 
     static var headphonesOn: Bool {

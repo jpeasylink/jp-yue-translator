@@ -10,17 +10,6 @@ final class AppModel: ObservableObject {
     @Published var note = ""
     @Published var convos: [Convo] = []
     @Published var currentSummary = ""
-    @Published var handsFree = UserDefaults.standard.flag(K.handsFree, false) {
-        didSet {
-            d.set(handsFree, forKey: K.handsFree)
-            note = handsFree ? "自動對話：撳任何一個咪開始，之後一直聽，自動分日文定廣東話，邊個講都得" : ""
-            if !handsFree { idleTask?.cancel(); if autoActive { cancelAuto() } }
-        }
-    }
-    private var idleTask: Task<Void, Never>?
-    /// auto language mode: listening to both languages at once
-    @Published var autoActive = false
-    private var detecting = false
     private var translating = false
     private var silenceTask: Task<Void, Never>?
     private var askedPermission = false
@@ -46,10 +35,6 @@ final class AppModel: ObservableObject {
     // MARK: mic
 
     func tapMic(_ side: Side) {
-        if handsFree {
-            if autoActive { finishAuto() } else if active == nil { if detecting { return }; Task { await startAuto() } }
-            return
-        }
         if active == side { finish(side); return }
         if let a = active { cancel(a, quiet: true) }
         Task { await start(side) }
@@ -70,7 +55,6 @@ final class AppModel: ObservableObject {
                 guard let self, self.active == side else { return }
                 self.live[side] = t
                 self.status[side] = side.listen
-                self.idleTask?.cancel()
                 self.armSilence(side)
             }, onEnd: { [weak self] err in
                 guard let self, self.active == side else { return }
@@ -97,103 +81,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// hands-free: after a translation has been read out, listen again (both languages)
-    private func autoListen(_ side: Side) {
-        guard handsFree, active == nil, !autoActive, !translating, !detecting else { return }
-        Task {
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            guard handsFree, active == nil, !autoActive, !translating, !detecting else { return }
-            await startAuto()
-        }
-    }
-
-    // MARK: auto language mode
-
-    private func setAutoStatus(_ jp: String?, _ hk: String?) { status[.jp] = jp; status[.hk] = hk }
-
-    private func startAuto() async {
-        if !askedPermission {
-            if let err = await SpeechInput.askPermission() { note = err; return }
-            askedPermission = true
-        }
-        speaker.stop()
-        autoActive = true
-        heard = false
-        setAutoStatus(Side.jp.lang.t("聞いています（自動判別）", "聽緊（自動分語言）", "Listening (auto)"), Side.hk.lang.t("聞いています（自動判別）", "聽緊（自動分語言）", "Listening (auto)"))
-        do {
-            try speech.start(locales: [Side.jp.locale, Side.hk.locale], onText: { [weak self] t in
-                guard let self, self.autoActive else { return }
-                if t.values.contains(where: { !$0.isEmpty }) { self.heard = true }
-                self.idleTask?.cancel()
-                self.armAutoSilence()
-            }, onEnd: { [weak self] err in
-                guard let self, self.autoActive else { return }
-                if let err { self.note = "語音識別：\(err)" }
-                self.finishAuto()
-            })
-        } catch {
-            autoActive = false
-            setAutoStatus(nil, nil)
-            note = "開唔到咪：\(error.localizedDescription)"
-            return
-        }
-        idleTask?.cancel()
-        idleTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 30_000_000_000)
-            guard let self, !Task.isCancelled, self.autoActive, !self.heard else { return }
-            self.cancelAuto()
-            self.note = "冇人講嘢，自動對話暫停咗（撳咪繼續）"
-        }
-    }
-    private var heard = false
-
-    private func armAutoSilence() {
-        silenceTask?.cancel()
-        let secs = max(d.num(K.silence, 3), 1.5)
-        silenceTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(secs * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            self?.finishAuto()
-        }
-    }
-
-    func cancelAuto() {
-        guard autoActive else { return }
-        silenceTask?.cancel()
-        idleTask?.cancel()
-        speech.stop()
-        autoActive = false
-        setAutoStatus(nil, nil)
-    }
-
-    func finishAuto() {
-        guard autoActive else { return }
-        silenceTask?.cancel()
-        idleTask?.cancel()
-        let t = speech.stopAll()
-        autoActive = false
-        let top = t[Side.jp.locale] ?? "", bot = t[Side.hk.locale] ?? ""
-        guard !(top.isEmpty && bot.isEmpty) else { setAutoStatus(nil, nil); autoListen(.jp); return }
-        // only one recognizer heard anything: that is the language
-        if bot.isEmpty { setAutoStatus(nil, nil); translate(.jp, top); return }
-        if top.isEmpty { setAutoStatus(nil, nil); translate(.hk, bot); return }
-        detecting = true
-        setAutoStatus("…", "…")
-        Task {
-            let prompt = Claude.detectPrompt(a: Side.jp.lang, aText: top, b: Side.hk.lang, bText: bot, history: history)
-            let r = ((try? await Claude.stream(prompt, model: "claude-haiku-5-5", onText: { _ in })) ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-            detecting = false
-            setAutoStatus(nil, nil)
-            if r.hasPrefix("NONE") { autoListen(.jp); return }
-            if r.hasPrefix("A") { translate(.jp, top) } else { translate(.hk, bot) }
-        }
-    }
-
     func finish(_ side: Side) {
         guard active == side else { return }
         silenceTask?.cancel()
-        idleTask?.cancel()
         let text = speech.stop()
         active = nil
         live[side] = ""
@@ -201,10 +91,15 @@ final class AppModel: ObservableObject {
         if !text.isEmpty { translate(side, text) }
     }
 
+    /// stop the mic and any voice (before subtitle mode takes the mic)
+    func stopMic() {
+        if let a = active { cancel(a, quiet: true) }
+        speaker.stop()
+    }
+
     func cancel(_ side: Side, quiet: Bool = false) {
         guard active == side else { return }
         silenceTask?.cancel()
-        idleTask?.cancel()
         speech.stop()
         active = nil
         live[side] = ""
@@ -241,21 +136,15 @@ final class AppModel: ObservableObject {
                 let g = Claude.splitGuess(raw)
                 translating = false
                 status[side] = nil
-                let next = side.other
                 if g.out.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<skip>") {
                     // only a backchannel like はい: nothing to translate or read out, keep listening
                     update(id) { $0.out = ""; $0.guess = ""; $0.done = true; $0.skipped = true }
                     save()
-                    autoListen(next)
                     return
                 }
                 update(id) { $0.out = g.out; $0.guess = g.guess; $0.done = true }
                 save()
-                if d.flag(K.speak, true) {
-                    speaker.speak(g.out, side: side.other, lang: m.outLang) { [weak self] in self?.autoListen(next) }
-                } else {
-                    autoListen(next)
-                }
+                if d.flag(K.speak, true) { speaker.speak(g.out, side: side.other, lang: m.outLang) }
                 enrich(id)
             } catch {
                 update(id) { $0.out = "（翻譯失敗：\(error.localizedDescription)）"; $0.done = true; $0.failed = true }

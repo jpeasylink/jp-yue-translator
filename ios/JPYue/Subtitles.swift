@@ -1,0 +1,241 @@
+import SwiftUI
+import UIKit
+
+struct SubLine: Identifiable, Equatable {
+    let id = UUID()
+    var src: String
+    var out = ""
+}
+
+/// Live subtitles: keeps listening in one language and translates piece by piece. No voice readout.
+@MainActor
+final class SubtitleModel: ObservableObject {
+    @Published var lines: [SubLine] = []
+    @Published var partial = ""
+    @Published var running = false
+    @Published var note = ""
+    @AppStorage("subSrc") var srcRaw = "ja"
+    @AppStorage("subDst") var dstRaw = "yue"
+    var src: Lang { Lang(rawValue: srcRaw) ?? .ja }
+    var dst: Lang { Lang(rawValue: dstRaw) ?? .yue }
+
+    private let speech = SpeechInput()
+    /// how much of the recognizer's text is already sent for translation
+    private var used = 0
+    private var full = ""
+    private var pauseTask: Task<Void, Never>?
+    private var queue: [UUID] = []
+    private var working = false
+    private let d = UserDefaults.standard
+
+    func toggle() { running ? stop() : start() }
+
+    func start() {
+        Task {
+            if let err = await SpeechInput.askPermission() { note = err; return }
+            running = true
+            note = ""
+            UIApplication.shared.isIdleTimerDisabled = true
+            listen()
+        }
+    }
+
+    func stop() {
+        guard running else { return }
+        running = false
+        pauseTask?.cancel()
+        commit(all: true)
+        speech.stop()
+        partial = ""
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    private func listen() {
+        used = 0
+        full = ""
+        let loc = src.locale
+        do {
+            try speech.start(locales: [loc], subtitles: true, onText: { [weak self] t in
+                guard let self, self.running else { return }
+                self.full = t[loc] ?? ""
+                self.partial = self.pending
+                self.armPause()
+                // long piece with a sentence end: send it now without waiting for a pause
+                if self.pending.count > 60 { self.commit(all: false) }
+            }, onEnd: { [weak self] err in
+                guard let self, self.running else { return }
+                // the recognizer stops now and then (time limit, error): keep what we have and start again
+                self.commit(all: true)
+                if let err { self.note = "語音識別：\(err)" }
+                Task { try? await Task.sleep(nanoseconds: 200_000_000); if self.running { self.listen() } }
+            })
+        } catch {
+            running = false
+            UIApplication.shared.isIdleTimerDisabled = false
+            note = "開唔到咪：\(error.localizedDescription)"
+        }
+    }
+
+    private var pending: String {
+        guard full.count > used else { return "" }
+        return String(full.dropFirst(used)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func armPause() {
+        pauseTask?.cancel()
+        pauseTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard !Task.isCancelled else { return }
+            self?.commit(all: true)
+        }
+    }
+
+    /// all: send everything new; otherwise only up to the last sentence end
+    private func commit(all: Bool) {
+        let p = pending
+        guard !p.isEmpty else { return }
+        var piece = p
+        if !all {
+            guard let end = p.lastIndex(where: { "。？！?!.".contains($0) }) else { return }
+            piece = String(p[...end])
+        }
+        // count what was used in the recognizer's own text, including leading spaces we trimmed
+        let rest = String(full.dropFirst(used))
+        let lead = rest.count - rest.drop(while: { $0.isWhitespace }).count
+        used += lead + piece.count
+        partial = pending
+        let line = SubLine(src: piece.trimmingCharacters(in: .whitespacesAndNewlines))
+        lines.append(line)
+        if lines.count > 300 { lines.removeFirst(lines.count - 300) }
+        queue.append(line.id)
+        next()
+    }
+
+    private func next() {
+        guard !working, !queue.isEmpty else { return }
+        working = true
+        let id = queue.removeFirst()
+        guard let i = lines.firstIndex(where: { $0.id == id }) else { working = false; next(); return }
+        let text = lines[i].src
+        let ctx = lines[..<i].suffix(4).map { $0.src }
+        let prompt = Claude.subtitlePrompt(src: src, dst: dst, text: text, context: Array(ctx))
+        Task {
+            do {
+                _ = try await Claude.stream(prompt, model: d.str(K.model, "claude-opus-5-5"), effort: "low") { t in
+                    if let j = self.lines.firstIndex(where: { $0.id == id }) { self.lines[j].out = t }
+                }
+            } catch {
+                if let j = lines.firstIndex(where: { $0.id == id }) { lines[j].out = "（翻譯失敗：\(error.localizedDescription)）" }
+            }
+            working = false
+            next()
+        }
+    }
+
+    func clear() { lines = [] }
+
+    var transcript: String {
+        lines.map { $0.src + "\n" + $0.out }.joined(separator: "\n\n")
+    }
+}
+
+struct SubtitleView: View {
+    @StateObject private var m = SubtitleModel()
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Button { m.stop(); dismiss() } label: {
+                    Image(systemName: "xmark").font(.system(size: 15, weight: .semibold))
+                        .frame(width: 36, height: 36).background(Theme.card, in: Circle()).foregroundStyle(.white)
+                }
+                langMenu($m.srcRaw)
+                Image(systemName: "arrow.right").font(.caption).foregroundStyle(Theme.muted)
+                langMenu($m.dstRaw)
+                Spacer()
+                if !m.lines.isEmpty {
+                    ShareLink(item: m.transcript) {
+                        Image(systemName: "square.and.arrow.up").frame(width: 36, height: 36)
+                            .background(Theme.card, in: Circle()).foregroundStyle(.white)
+                    }
+                    Button { m.clear() } label: {
+                        Image(systemName: "trash").frame(width: 36, height: 36)
+                            .background(Theme.card, in: Circle()).foregroundStyle(Theme.muted)
+                    }
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        if m.lines.isEmpty && !m.running {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("字幕模式").font(.title3.weight(.semibold))
+                                Text("撳下面個掣開始，app 會一直聽，逐段翻譯做字幕，唔會讀出。")
+                                Text("聽 podcast：用電話喇叭或者另一部機播。戴住耳機播嘅話，咪聽唔到。")
+                            }
+                            .font(.subheadline).foregroundStyle(Theme.muted)
+                            .padding(.top, 40)
+                        }
+                        ForEach(m.lines) { l in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(l.out.isEmpty ? "…" : l.out)
+                                    .font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
+                                Text(l.src).font(.footnote).foregroundStyle(Theme.faint)
+                            }
+                            .textSelection(.enabled)
+                            .id(l.id)
+                        }
+                        if !m.partial.isEmpty {
+                            Text(m.partial).font(.body).foregroundStyle(Theme.muted).id("partial")
+                        }
+                        Color.clear.frame(height: 1).id("end")
+                    }
+                    .padding(.horizontal, 18)
+                }
+                .onChange(of: m.lines) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+                .onChange(of: m.partial) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+            }
+
+            if !m.note.isEmpty {
+                Text(m.note).font(.caption).foregroundStyle(Theme.warn).padding(.horizontal)
+            }
+            Button { m.toggle() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: m.running ? "stop.fill" : "captions.bubble.fill")
+                    Text(m.running ? "停止" : "開始字幕")
+                }
+                .font(.headline)
+                .frame(maxWidth: .infinity).frame(height: 54)
+                .background(m.running ? Color.red : Theme.accent(.jp), in: Capsule())
+                .foregroundStyle(.white)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 12)
+        }
+        .background(Theme.surface.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .onDisappear { m.stop() }
+    }
+
+    private func langMenu(_ b: Binding<String>) -> some View {
+        Menu {
+            ForEach(Lang.allCases) { l in
+                Button { if !m.running { b.wrappedValue = l.rawValue } } label: {
+                    if l.rawValue == b.wrappedValue { Label(l.label, systemImage: "checkmark") } else { Text(l.label) }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(Lang(rawValue: b.wrappedValue)?.label ?? "")
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+            }
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 12).frame(height: 36)
+            .background(Theme.card, in: Capsule())
+            .foregroundStyle(.white)
+        }
+        .disabled(m.running)
+    }
+}

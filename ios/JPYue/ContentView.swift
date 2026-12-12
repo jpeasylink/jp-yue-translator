@@ -32,6 +32,7 @@ struct ContentView: View {
     @AppStorage(K.topic) private var topic = "general"
     @State private var showSettings = false
     @State private var showHistory = false
+    @State private var showSubs = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -43,6 +44,7 @@ struct ContentView: View {
         .background(Theme.bg.ignoresSafeArea())
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showHistory) { HistoryView() }
+        .fullScreenCover(isPresented: $showSubs) { SubtitleView() }
         .onAppear { if APIKey.value.isEmpty { showSettings = true } }
     }
 
@@ -51,7 +53,7 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 iconToggle(autoSpeak ? "speaker.wave.2.fill" : "speaker.slash", on: autoSpeak) { autoSpeak.toggle() }
                 iconToggle("arrow.up.arrow.down", on: !flat) { flat.toggle() }
-                iconToggle("repeat", on: model.handsFree) { model.handsFree.toggle() }
+                iconToggle("captions.bubble", on: false) { model.stopMic(); showSubs = true }
                 Menu {
                     Picker("主題", selection: $topic) {
                         ForEach(Topics.list, id: \.id) { Text($0.label).tag($0.id) }
@@ -115,7 +117,7 @@ struct HalfView: View {
             }
         }
     }
-    private var recording: Bool { model.active == side || model.autoActive }
+    private var recording: Bool { model.active == side }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -199,7 +201,7 @@ struct HalfView: View {
     private var inputBar: some View {
         HStack(spacing: 10) {
             if recording {
-                Button { if model.autoActive { model.cancelAuto() } else { model.cancel(side) } } label: {
+                Button { model.cancel(side) } label: {
                     Image(systemName: "xmark").font(.system(size: 15, weight: .semibold))
                         .frame(width: 44, height: 44)
                         .background(Theme.card, in: Circle())
@@ -384,7 +386,7 @@ struct SettingsView: View {
                 Section {
                     TextEditor(text: $note).frame(minHeight: 90)
                 } header: { Text("補充資料（可以唔填）") } footer: { Text("品牌、產品名、店名、人名等，每次翻譯都會參考。") }
-                Section { Text("iOS 版 1.0 (6)").foregroundStyle(.secondary) }
+                Section { Text("iOS 版 1.0 (7)").foregroundStyle(.secondary) }
             }
             .navigationTitle("設定")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }

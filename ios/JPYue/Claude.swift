@@ -69,15 +69,18 @@ enum Claude {
                 String(t[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    /// Auto language mode: two recognizers heard the same sound; which language was it?
-    static func detectPrompt(a: Lang, aText: String, b: Lang, bText: String, history: [Msg]) -> String {
-        let ctx = history.filter { $0.done && !$0.failed && $0.skipped != true }.suffix(4)
-            .map { $0.srcLang.english + ": " + $0.src }.joined(separator: "\n")
-        var p = "A phone listened to one utterance in a face-to-face conversation between a \(a.english) speaker and a \(b.english) speaker. "
-        p += "Two speech recognizers ran on the same sound: one set to \(a.english), one set to \(b.english). The one set to the wrong language produces nonsense or a forced transliteration.\n"
-        if !ctx.isEmpty { p += "Recent lines:\n<context>\n\(ctx)\n</context>\n" }
-        p += "<recognizer_A language=\"\(a.english)\">\(aText)</recognizer_A>\n<recognizer_B language=\"\(b.english)\">\(bText)</recognizer_B>\n"
-        p += "Which language was actually spoken? Reply with exactly one word: A, B, or NONE (only noise, nothing meaningful)."
+    /// Subtitle mode: one piece of a talk or podcast, maybe cut mid-sentence
+    static func subtitlePrompt(src: Lang, dst: Lang, text: String, context: [String]) -> String {
+        let into: String
+        switch dst {
+        case .yue: into = "natural Hong Kong Cantonese, in Traditional Chinese characters with colloquial Cantonese words (係、唔、咗、嘅、喺、佢 etc.), not Mandarin"
+        case .ja: into = "natural Japanese"
+        case .en: into = "natural English"
+        }
+        var p = "You write live subtitles. Translate the \(src.english) below, a piece of a podcast, video or talk heard through a phone mic, into \(into).\n"
+        p += "It came from speech recognition and may be cut mid-sentence or have wrong homophones; translate what is there naturally and infer the meaning. Keep names and numbers exact. Do not answer or comment on it.\n"
+        if !context.isEmpty { p += "The pieces just before it (for context only, do not translate again):\n<context>\n" + context.joined(separator: "\n") + "\n</context>\n" }
+        p += "Reply with ONLY the translation.\n\n<speech>\n\(text)\n</speech>"
         return p
     }
 
