@@ -140,39 +140,51 @@ final class AppModel: ObservableObject {
         guard !translating, let i = history.firstIndex(where: { $0.id == id }) else { note = "翻譯緊，等一陣再改"; return }
         let s = src.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return }
-        history[i].src = s; history[i].out = ""; history[i].guess = ""; history[i].yue = ""; history[i].en = ""
+        history[i].src = s; history[i].out = ""; history[i].guess = ""; history[i].yue = ""; history[i].en = ""; history[i].rb = nil
         history[i].done = false; history[i].failed = false
         run(i)
     }
 
     /// fix the translation itself
     func setOut(_ id: UUID, out: String) {
-        update(id) { $0.out = out; $0.yue = ""; $0.en = ""; $0.guess = "" }
+        update(id) { $0.out = out; $0.yue = ""; $0.en = ""; $0.guess = ""; $0.rb = nil }
         save()
         enrich(id)
     }
 
-    /// back-translation of the Japanese into Cantonese and English, so the Cantonese speaker can check it
+    /// kana readings for the Japanese (shown over kanji on the Cantonese side), and for what I said in Cantonese,
+    /// a back-translation of the Japanese into Cantonese and English so I can check it
     private func enrich(_ id: UUID) {
-        guard d.flag(K.extras, true), let m = history.first(where: { $0.id == id }), m.from == .hk, !m.out.isEmpty else { return }
-        let ja = m.out
-        let prompt = """
+        guard d.flag(K.extras, true), let m = history.first(where: { $0.id == id }) else { return }
+        let ja = m.from == .hk ? m.out : m.src
+        let wantBack = m.from == .hk
+        guard !ja.isEmpty, ja.range(of: "\\p{Han}", options: .regularExpression) != nil || wantBack else { return }
+        var prompt = """
         Japanese text:
         \(ja)
 
         Tasks:
-        1. "yue": translate the Japanese text back into Hong Kong Cantonese (Traditional Chinese, colloquial), faithfully and literally enough that a Cantonese speaker can check whether the Japanese says what was meant, including its politeness level.
-        2. "en": the same check in English.
-        Reply with only a JSON object: {"yue": "...", "en": "..."}
+        1. "readings": list every word in the text that contains kanji, in the order they appear, as [word exactly as written in the text, reading in hiragana]. Include okurigana in the word if it is attached, e.g. [["東京","とうきょう"],["行きます","いきます"]].
         """
+        if wantBack {
+            prompt += """
+
+            2. "yue": translate the Japanese text back into Hong Kong Cantonese (Traditional Chinese, colloquial), faithfully and literally enough that a Cantonese speaker can check whether the Japanese says what was meant, including its politeness level.
+            3. "en": the same check in English.
+            """
+        }
+        prompt += "\nReply with only a JSON object: {\"readings\": [...]" + (wantBack ? ", \"yue\": \"...\", \"en\": \"...\"" : "") + "}"
         Task {
             guard let raw = try? await Claude.stream(prompt, model: "claude-haiku-5-5", onText: { _ in }),
                   let a = raw.firstIndex(of: "{"), let b = raw.lastIndex(of: "}"),
                   let j = try? JSONSerialization.jsonObject(with: Data(raw[a...b].utf8)) as? [String: Any] else { return }
             update(id) { m in
-                guard m.out == ja else { return }
-                m.yue = (j["yue"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                m.en = (j["en"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard (m.from == .hk ? m.out : m.src) == ja else { return }
+                if let r = j["readings"] as? [[String]] { m.rb = r }
+                if wantBack {
+                    m.yue = (j["yue"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    m.en = (j["en"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                }
             }
             save()
         }

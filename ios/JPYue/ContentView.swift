@@ -151,7 +151,16 @@ struct HalfView: View {
             if mine {
                 // what I said, with the translation small underneath
                 Text(m.src).font(.title3.weight(.semibold))
-                if !m.out.isEmpty { Text("→ " + m.out).font(.subheadline).foregroundStyle(.secondary) }
+                if !m.out.isEmpty {
+                    if side == .hk {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text("→").font(.subheadline).foregroundStyle(.secondary)
+                            RubyText(text: m.out, rb: m.rb, size: 16, color: .secondaryLabel)
+                        }
+                    } else {
+                        Text("→ " + m.out).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
                 if m.done {
                     HStack(spacing: 14) {
                         Button(side.fix) { startEdit(m, "src") }
@@ -168,7 +177,8 @@ struct HalfView: View {
                 Text(m.out.isEmpty ? "…" : m.out)
                     .font(.title2.weight(.bold))
                     .foregroundStyle(m.done ? .primary : .secondary)
-                Text(m.src).font(.subheadline).foregroundStyle(.secondary)
+                if side == .hk { RubyText(text: m.src, rb: m.rb, size: 16, color: .secondaryLabel) }
+                else { Text(m.src).font(.subheadline).foregroundStyle(.secondary) }
                 if m.done && !m.out.isEmpty {
                     HStack(spacing: 14) {
                         Button(side.play) { model.speaker.speak(m.out, side: side) }
@@ -212,7 +222,7 @@ struct SettingsView: View {
                         Text("準確優先").tag("medium")
                         Text("速度優先").tag("low")
                     }
-                    Toggle("我講廣東話嗰陣，加日文嘅廣東話回譯同英文對照", isOn: $extras)
+                    Toggle("廣東話嗰邊：日文加五十音，我講嘅句加回譯同英文對照", isOn: $extras)
                 }
                 Section("講嘢") {
                     Picker("停頓幾耐先翻譯", selection: $silence) {
@@ -235,7 +245,7 @@ struct SettingsView: View {
                 Section {
                     TextEditor(text: $note).frame(minHeight: 90)
                 } header: { Text("補充資料（可以唔填）") } footer: { Text("品牌、產品名、店名、人名等，每次翻譯都會參考。") }
-                Section { Text("iOS 版 1.0").foregroundStyle(.secondary) }
+                Section { Text("iOS 版 1.0 (2)").foregroundStyle(.secondary) }
             }
             .navigationTitle("設定")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }

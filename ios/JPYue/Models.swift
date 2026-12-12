@@ -29,6 +29,8 @@ struct Msg: Codable, Identifiable, Equatable {
     /// back-translation of the Japanese, for the Cantonese speaker to check
     var yue = ""
     var en = ""
+    /// [word, hiragana reading] pairs for the Japanese text
+    var rb: [[String]]? = nil
 }
 
 enum Topics {
