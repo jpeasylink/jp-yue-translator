@@ -127,7 +127,7 @@ struct HalfView: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            header
+            if soft == nil { header }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 10) {
@@ -167,7 +167,9 @@ struct HalfView: View {
             if let s = soft {
                 SoftKeyboard(lang: L, text: s == "edit" ? $editText : $input, accent: accent,
                              onDone: { if s == "edit" { saveEdit() } else { send() } },
-                             onHide: { if s == "edit" { editing = nil }; soft = nil })
+                             onHide: { if s == "edit" { editing = nil }; soft = nil },
+                             onMic: { if s == "edit" { editing = nil }; soft = nil; model.tapMic(side) })
+                    .padding(.horizontal, -10)
             }
         }
         .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
@@ -492,7 +494,7 @@ struct SettingsView: View {
                 Section {
                     TextEditor(text: $note).frame(minHeight: 90)
                 } header: { Text("補充資料（可以唔填）") } footer: { Text("品牌、產品名、店名、人名等，每次翻譯都會參考。") }
-                Section { Text("iOS 版 1.0 (12)").foregroundStyle(.secondary) }
+                Section { Text("iOS 版 1.0 (13)").foregroundStyle(.secondary) }
             }
             .navigationTitle("設定")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
