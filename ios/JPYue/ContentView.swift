@@ -37,7 +37,7 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             HalfView(side: .jp)
-                .rotationEffect(.degrees(flat ? 0 : 180))
+                .rotationEffect(.degrees(flat || model.topTyping ? 0 : 180))
             controls
             HalfView(side: .hk)
         }
@@ -97,7 +97,8 @@ struct HalfView: View {
     let side: Side
     @EnvironmentObject var model: AppModel
     @State private var input = ""
-    @FocusState private var focused: Bool
+    @State private var focused = false
+    @State private var editFocused = false
     @State private var editing: Msg?
     @State private var editText = ""
     @State private var editField = "src"
@@ -159,17 +160,13 @@ struct HalfView: View {
         .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.surface)
-        .alert(editField == "src" ? L.t("聞き取りを修正", "改返講咗乜", "Fix what was heard") : L.t("翻訳を修正", "改翻譯", "Fix the translation"),
-               isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
-            TextField("", text: $editText)
-            Button(editField == "src" ? L.t("再翻訳", "重新翻譯", "Translate again") : L.t("保存", "儲存", "Save")) {
-                if let m = editing {
-                    if editField == "src" { model.retranslate(m.id, src: editText) } else { model.setOut(m.id, out: editText) }
-                }
-                editing = nil
-            }
-            Button(L.t("やめる", "取消", "Cancel"), role: .cancel) { editing = nil }
-        }
+        .onChange(of: focused) { _, _ in reportTyping() }
+        .onChange(of: editing) { _, _ in reportTyping() }
+    }
+
+    /// the top half turns upright while the other person types, so they can take the phone and use the keyboard
+    private func reportTyping() {
+        if side == .jp { model.topTyping = focused || editing != nil }
     }
 
     private var header: some View {
@@ -210,10 +207,8 @@ struct HalfView: View {
                 }
             }
             HStack(spacing: 6) {
-                TextField(side.placeholder, text: $input)
-                    .focused($focused)
-                    .submitLabel(.send)
-                    .onSubmit(send)
+                LangField(text: $input, lang: L, placeholder: side.placeholder, focused: $focused, onSubmit: send)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if !input.isEmpty {
                     Button(action: send) {
                         Image(systemName: "arrow.up.circle.fill").font(.system(size: 26)).foregroundStyle(accent)
@@ -245,6 +240,44 @@ struct HalfView: View {
         editField = field
         editText = field == "src" ? m.src : m.out
         editing = m
+        editFocused = true
+    }
+
+    private func saveEdit() {
+        if let m = editing {
+            let t = editText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty {
+                if editField == "src" { model.retranslate(m.id, src: t) } else { model.setOut(m.id, out: t) }
+            }
+        }
+        editFocused = false
+        editing = nil
+    }
+
+    /// edit in place, in this half, with this side's keyboard
+    private func editor(_ m: Msg) -> some View {
+        // what was said is in this side's language; a translation shown here is too
+        VStack(alignment: .leading, spacing: 10) {
+            Text(editField == "src" ? L.t("聞き取りを修正", "改返講咗乜", "Fix what was heard") : L.t("翻訳を修正", "改翻譯", "Fix the translation"))
+                .font(.caption.weight(.semibold)).foregroundStyle(accent)
+            LangField(text: $editText, lang: L, placeholder: "", focused: $editFocused, returnKey: .done, onSubmit: saveEdit)
+                .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40)
+                .padding(.horizontal, 12)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+            HStack {
+                Button(L.t("やめる", "取消", "Cancel")) { editFocused = false; editing = nil }
+                    .foregroundStyle(Theme.muted)
+                Spacer()
+                Button(editField == "src" ? L.t("再翻訳", "重新翻譯", "Translate again") : L.t("保存", "儲存", "Save"), action: saveEdit)
+                    .font(.body.weight(.semibold))
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .background(accent, in: Capsule())
+                    .foregroundStyle(.white)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func iconButton(_ icon: String, _ action: @escaping () -> Void) -> some View {
@@ -272,7 +305,9 @@ struct HalfView: View {
     @ViewBuilder
     private func row(_ m: Msg, last: Bool) -> some View {
         let mine = m.from == side
-        if m.skipped == true {
+        if editing?.id == m.id {
+            editor(m)
+        } else if m.skipped == true {
             HStack(spacing: 6) {
                 Image(systemName: "ellipsis.bubble").font(.caption2)
                 Text("\(m.src)　" + L.t("（相槌・翻訳なし）", "（應聲，已略過）", "(acknowledgement, skipped)")).font(.caption)
@@ -292,7 +327,8 @@ struct HalfView: View {
                 if m.done {
                     HStack {
                         Spacer()
-                        if let a = m.audio { iconButton("waveform") { model.speaker.playClip(a, side: side) } }
+                        // recordings are only for me (the bottom side)
+                        if side == .hk, let a = m.audio { iconButton("waveform") { model.speaker.playClip(a, side: side) } }
                         iconButton("pencil") { startEdit(m, "src") }
                     }
                 }
@@ -314,7 +350,7 @@ struct HalfView: View {
                 if m.done && !m.out.isEmpty {
                     HStack(spacing: 4) {
                         Spacer()
-                        if let a = m.audio { iconButton("waveform") { model.speaker.playClip(a, side: side) } }
+                        if side == .hk, let a = m.audio { iconButton("waveform") { model.speaker.playClip(a, side: side) } }
                         iconButton("speaker.wave.2") { model.speaker.speak(m.out, side: side, lang: m.outLang) }
                         iconButton("pencil") { startEdit(m, "out") }
                     }
@@ -416,7 +452,7 @@ struct SettingsView: View {
                 Section {
                     TextEditor(text: $note).frame(minHeight: 90)
                 } header: { Text("補充資料（可以唔填）") } footer: { Text("品牌、產品名、店名、人名等，每次翻譯都會參考。") }
-                Section { Text("iOS 版 1.0 (9)").foregroundStyle(.secondary) }
+                Section { Text("iOS 版 1.0 (10)").foregroundStyle(.secondary) }
             }
             .navigationTitle("設定")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }

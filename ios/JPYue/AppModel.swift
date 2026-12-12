@@ -10,6 +10,8 @@ final class AppModel: ObservableObject {
     @Published var note = ""
     @Published var convos: [Convo] = []
     @Published var currentSummary = ""
+    /// the other person (top half) is typing: show their half upright
+    @Published var topTyping = false
     private var translating = false
     private var silenceTask: Task<Void, Never>?
     private var askedPermission = false
