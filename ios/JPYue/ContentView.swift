@@ -102,7 +102,7 @@ struct HalfView: View {
     /// the in-app keyboard is open: "input" for the text box, "edit" for fixing a line
     @State private var soft: String?
     /// the other person's half uses the in-app keyboard, facing them (not for Cantonese, which is me)
-    private var useSoft: Bool { side == .jp && L != .yue }
+    private var useSoft: Bool { false }  // in-app keyboard cancelled (build 15): back to the system keyboard
     @State private var editing: Msg?
     @State private var editText = ""
     @State private var editField = "src"
@@ -494,7 +494,7 @@ struct SettingsView: View {
                 Section {
                     TextEditor(text: $note).frame(minHeight: 90)
                 } header: { Text("補充資料（可以唔填）") } footer: { Text("品牌、產品名、店名、人名等，每次翻譯都會參考。") }
-                Section { Text("iOS 版 1.0 (14)").foregroundStyle(.secondary) }
+                Section { Text("iOS 版 1.0 (15)").foregroundStyle(.secondary) }
             }
             .navigationTitle("設定")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
