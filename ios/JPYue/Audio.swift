@@ -31,9 +31,7 @@ final class SpeechInput {
         guard rec.isAvailable else {
             throw NSError(domain: "jpyue", code: 2, userInfo: [NSLocalizedDescriptionKey: "語音識別暫時用唔到，檢查下網絡"])
         }
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers])
-        try session.setActive(true, options: .notifyOthersOnDeactivation)
+        try AudioRoute.configure()
 
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
@@ -85,9 +83,46 @@ final class SpeechInput {
     }
 }
 
+/// Where sound goes. In AirPods mode the Japanese voice plays on the phone's speaker for the other person,
+/// and the Cantonese voice only in the earphones; the phone's own mic keeps listening to both people.
+enum AudioRoute {
+    static var airpods: Bool { UserDefaults.standard.flag(K.airpods, false) }
+
+    static func configure(speakFor side: Side? = nil) throws {
+        let s = AVAudioSession.sharedInstance()
+        var opts: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .duckOthers]
+        if airpods { opts.insert(.allowBluetoothA2DP) }
+        try s.setCategory(.playAndRecord, mode: .default, options: opts)
+        try s.setActive(true, options: .notifyOthersOnDeactivation)
+        if airpods {
+            if let mic = s.availableInputs?.first(where: { $0.portType == .builtInMic }) { try? s.setPreferredInput(mic) }
+            try? s.overrideOutputAudioPort(side == .jp ? .speaker : .none)
+        } else {
+            try? s.overrideOutputAudioPort(.none)
+        }
+    }
+
+    static var headphonesOn: Bool {
+        AVAudioSession.sharedInstance().currentRoute.outputs.contains {
+            [.bluetoothA2DP, .bluetoothHFP, .bluetoothLE, .headphones].contains($0.portType)
+        }
+    }
+}
+
 /// Reads text aloud through the speaker, also with the silent switch on.
-final class Speaker: NSObject {
+final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     private let synth = AVSpeechSynthesizer()
+    private var done: (() -> Void)?
+
+    override init() {
+        super.init()
+        synth.delegate = self
+    }
+
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
+        let f = done; done = nil
+        DispatchQueue.main.async { f?() }
+    }
 
     func voice(for side: Side) -> AVSpeechSynthesisVoice? {
         let all = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == side.locale }
@@ -95,16 +130,17 @@ final class Speaker: NSObject {
             ?? AVSpeechSynthesisVoice(language: side.locale)
     }
 
-    func speak(_ text: String, side: Side) {
-        guard !text.isEmpty else { return }
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers])
-        try? session.setActive(true)
+    /// then: called when it has finished speaking (not when it is stopped)
+    func speak(_ text: String, side: Side, then: (() -> Void)? = nil) {
+        guard !text.isEmpty else { then?(); return }
+        try? AudioRoute.configure(speakFor: side)
+        done = nil
         synth.stopSpeaking(at: .immediate)
+        done = then
         let u = AVSpeechUtterance(string: text)
         u.voice = voice(for: side)
         synth.speak(u)
     }
 
-    func stop() { synth.stopSpeaking(at: .immediate) }
+    func stop() { done = nil; synth.stopSpeaking(at: .immediate) }
 }

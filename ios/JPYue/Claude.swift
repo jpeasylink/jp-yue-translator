@@ -15,7 +15,7 @@ enum Claude {
     /// Streams a reply from the Messages API; onText gets the whole text so far.
     static func stream(_ prompt: String, model: String, effort: String = "low",
                        onText: @escaping @MainActor (String) -> Void) async throws -> String {
-        let key = UserDefaults.standard.str(K.key, "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = APIKey.value
         guard !key.isEmpty else { throw ClaudeError.noKey }
         var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         req.httpMethod = "POST"

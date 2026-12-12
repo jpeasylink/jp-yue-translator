@@ -30,8 +30,8 @@ struct ContentView: View {
     @AppStorage(K.flat) private var flat = false
     @AppStorage(K.speak) private var autoSpeak = true
     @AppStorage(K.topic) private var topic = "general"
-    @AppStorage(K.key) private var apiKey = ""
     @State private var showSettings = false
+    @State private var showHistory = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -42,7 +42,8 @@ struct ContentView: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .sheet(isPresented: $showSettings) { SettingsView() }
-        .onAppear { if apiKey.isEmpty { showSettings = true } }
+        .sheet(isPresented: $showHistory) { HistoryView() }
+        .onAppear { if APIKey.value.isEmpty { showSettings = true } }
     }
 
     private var controls: some View {
@@ -50,6 +51,7 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 iconToggle(autoSpeak ? "speaker.wave.2.fill" : "speaker.slash", on: autoSpeak) { autoSpeak.toggle() }
                 iconToggle("arrow.up.arrow.down", on: !flat) { flat.toggle() }
+                iconToggle("repeat", on: model.handsFree) { model.handsFree.toggle() }
                 Menu {
                     Picker("主題", selection: $topic) {
                         ForEach(Topics.list, id: \.id) { Text($0.label).tag($0.id) }
@@ -65,7 +67,8 @@ struct ContentView: View {
                     .foregroundStyle(.white)
                 }
                 Spacer(minLength: 0)
-                iconToggle("trash", on: false) { model.clear() }
+                iconToggle("clock.arrow.circlepath", on: false) { showHistory = true }
+                iconToggle("plus.bubble", on: false) { model.clear() }
                 iconToggle("gearshape", on: false) { showSettings = true }
             }
             if !model.note.isEmpty {
@@ -302,7 +305,8 @@ struct HalfView: View {
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var model: AppModel
-    @AppStorage(K.key) private var apiKey = ""
+    @State private var apiKey = ""
+    @AppStorage(K.airpods) private var airpods = false
     @AppStorage(K.model) private var modelId = "claude-opus-5-5"
     @AppStorage(K.effort) private var effort = "medium"
     @AppStorage(K.silence) private var silence = 3.0
@@ -315,7 +319,9 @@ struct SettingsView: View {
             Form {
                 Section {
                     SecureField("sk-ant-...", text: $apiKey).textInputAutocapitalization(.never).autocorrectionDisabled()
-                } header: { Text("Anthropic API key") } footer: { Text("只會存喺呢部手機，直接傳去 Anthropic。") }
+                        .onAppear { apiKey = APIKey.value }
+                        .onChange(of: apiKey) { _, v in APIKey.value = v }
+                } header: { Text("Anthropic API key") } footer: { Text("存喺 iPhone 嘅鑰匙圈（Keychain），只會直接傳去 Anthropic。") }
                 Section("翻譯") {
                     Picker("翻譯模型", selection: $modelId) {
                         Text("Claude Opus 5.5（最準）").tag("claude-opus-5-5")
@@ -327,6 +333,11 @@ struct SettingsView: View {
                         Text("速度優先").tag("low")
                     }
                     Toggle("廣東話嗰邊：日文加五十音，我講嘅句加回譯同英文對照", isOn: $extras)
+                }
+                Section {
+                    Toggle("AirPods 模式", isOn: $airpods)
+                } footer: {
+                    Text("戴住耳機時：日文翻譯喺電話喇叭讀俾對方聽，廣東話翻譯只喺你耳機度聽。咪會用電話本身嘅咪聽兩個人講嘢。")
                 }
                 Section("講嘢") {
                     Picker("停頓幾耐先翻譯", selection: $silence) {
@@ -349,7 +360,7 @@ struct SettingsView: View {
                 Section {
                     TextEditor(text: $note).frame(minHeight: 90)
                 } header: { Text("補充資料（可以唔填）") } footer: { Text("品牌、產品名、店名、人名等，每次翻譯都會參考。") }
-                Section { Text("iOS 版 1.0 (3)").foregroundStyle(.secondary) }
+                Section { Text("iOS 版 1.0 (4)").foregroundStyle(.secondary) }
             }
             .navigationTitle("設定")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }

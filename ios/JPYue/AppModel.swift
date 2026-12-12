@@ -8,6 +8,16 @@ final class AppModel: ObservableObject {
     @Published var live: [Side: String] = [:]
     @Published var status: [Side: String] = [:]
     @Published var note = ""
+    @Published var convos: [Convo] = []
+    @Published var currentSummary = ""
+    @Published var handsFree = UserDefaults.standard.flag(K.handsFree, false) {
+        didSet {
+            d.set(handsFree, forKey: K.handsFree)
+            note = handsFree ? "免撳掣對話：撳一次咪開始，之後會自動輪流聽" : ""
+            if !handsFree { idleTask?.cancel() }
+        }
+    }
+    private var idleTask: Task<Void, Never>?
     private var translating = false
     private var silenceTask: Task<Void, Never>?
     private var askedPermission = false
@@ -17,6 +27,11 @@ final class AppModel: ObservableObject {
 
     init() {
         if let data = d.data(forKey: K.log), let h = try? JSONDecoder().decode([Msg].self, from: data) { history = h }
+        if let data = d.data(forKey: K.convos), let c = try? JSONDecoder().decode([Convo].self, from: data) { convos = c }
+    }
+
+    func saveConvos() {
+        if let data = try? JSONEncoder().encode(Array(convos.prefix(200))) { d.set(data, forKey: K.convos) }
     }
 
     func save() {
@@ -48,6 +63,7 @@ final class AppModel: ObservableObject {
                 guard let self, self.active == side else { return }
                 self.live[side] = t
                 self.status[side] = side.listen
+                self.idleTask?.cancel()
                 self.armSilence(side)
             }, onEnd: { [weak self] err in
                 guard let self, self.active == side else { return }
@@ -74,9 +90,28 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// hands-free: after a translation has been read out, listen to the other person
+    private func autoListen(_ side: Side) {
+        guard handsFree, active == nil, !translating else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard handsFree, active == nil, !translating else { return }
+            await start(side)
+            guard active == side else { return }
+            idleTask?.cancel()
+            idleTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                guard let self, !Task.isCancelled, self.active == side, (self.live[side] ?? "").isEmpty else { return }
+                self.cancel(side, quiet: true)
+                self.note = "冇人講嘢，自動對話暫停咗（撳咪繼續）"
+            }
+        }
+    }
+
     func finish(_ side: Side) {
         guard active == side else { return }
         silenceTask?.cancel()
+        idleTask?.cancel()
         let text = speech.stop()
         active = nil
         live[side] = ""
@@ -87,6 +122,7 @@ final class AppModel: ObservableObject {
     func cancel(_ side: Side, quiet: Bool = false) {
         guard active == side else { return }
         silenceTask?.cancel()
+        idleTask?.cancel()
         speech.stop()
         active = nil
         live[side] = ""
@@ -120,13 +156,20 @@ final class AppModel: ObservableObject {
                 let g = Claude.splitGuess(raw)
                 update(id) { $0.out = g.out; $0.guess = g.guess; $0.done = true }
                 save()
-                if d.flag(K.speak, true) { speaker.speak(g.out, side: side.other) }
+                translating = false
+                status[side] = nil
+                let next = side.other
+                if d.flag(K.speak, true) {
+                    speaker.speak(g.out, side: side.other) { [weak self] in self?.autoListen(next) }
+                } else {
+                    autoListen(next)
+                }
                 enrich(id)
             } catch {
                 update(id) { $0.out = "（翻譯失敗：\(error.localizedDescription)）"; $0.done = true; $0.failed = true }
+                translating = false
+                status[side] = nil
             }
-            translating = false
-            status[side] = nil
         }
     }
 
@@ -190,5 +233,61 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func clear() { history = []; save() }
+    /// keep the conversation in the history list, then start a new one
+    func clear() {
+        let msgs = history.filter { $0.done && !$0.failed }
+        if !msgs.isEmpty {
+            convos.insert(Convo(date: msgs.first?.at ?? Date(), topic: d.str(K.topic, "general"), msgs: msgs, summary: currentSummary), at: 0)
+            saveConvos()
+        }
+        history = []
+        currentSummary = ""
+        save()
+    }
+
+    func deleteConvos(_ ids: Set<UUID>) {
+        convos.removeAll { ids.contains($0.id) }
+        saveConvos()
+    }
+
+    // MARK: summary and sharing
+
+    /// convoID nil = the conversation on screen now
+    func summarize(_ convoID: UUID?) async throws {
+        let msgs = convoID.flatMap { id in convos.first { $0.id == id }?.msgs } ?? history.filter { $0.done && !$0.failed }
+        guard !msgs.isEmpty else { return }
+        let lines = msgs.map { ($0.from == .jp ? "日本人" : "香港人") + "：" + $0.src + "（譯：" + $0.out + "）" }.joined(separator: "\n")
+        let prompt = """
+        Below is a conversation between a Japanese speaker and a Hong Kong Cantonese speaker, through an interpreter.
+
+        <conversation>
+        \(lines)
+        </conversation>
+
+        Write a short summary for the Cantonese speaker, in colloquial Hong Kong Cantonese (Traditional Chinese).
+        Use these headings, and leave out any that has nothing:
+        重點：the main points, as short bullets
+        傾好咗：anything agreed, with exact prices, quantities, dates, times, names and places
+        跟進：things someone still has to do
+        Reply with the summary only.
+        """
+        let s = try await Claude.stream(prompt, model: d.str(K.model, "claude-opus-5-5"), effort: "low", onText: { _ in })
+        if let id = convoID, let i = convos.firstIndex(where: { $0.id == id }) {
+            convos[i].summary = s
+            saveConvos()
+        } else {
+            currentSummary = s
+        }
+    }
+
+    func transcript(msgs: [Msg], summary: String, date: Date) -> String {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm"
+        var t = "日粵翻譯 對話記錄 \(f.string(from: date))\n"
+        if !summary.isEmpty { t += "\n【摘要】\n\(summary)\n" }
+        t += "\n【對話】\n"
+        for m in msgs {
+            t += (m.from == .jp ? "日：" : "粵：") + m.src + "\n　→ " + m.out + "\n"
+        }
+        return t
+    }
 }

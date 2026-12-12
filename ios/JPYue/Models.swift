@@ -31,6 +31,17 @@ struct Msg: Codable, Identifiable, Equatable {
     var en = ""
     /// [word, hiragana reading] pairs for the Japanese text
     var rb: [[String]]? = nil
+    /// when it was said (missing in conversations saved by build 1-3)
+    var at: Date? = Date()
+}
+
+/// a finished conversation, kept in the history list
+struct Convo: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var date: Date
+    var topic: String
+    var msgs: [Msg]
+    var summary = ""
 }
 
 enum Topics {
@@ -60,7 +71,7 @@ enum Topics {
 enum K {
     static let key = "apiKey", model = "model", effort = "effort", speak = "autoSpeak", flat = "flat"
     static let silence = "silence", topic = "topic", custom = "customTopic", note = "note", extras = "extras"
-    static let log = "log"
+    static let log = "log", convos = "convos", handsFree = "handsFree", airpods = "airpods"
 }
 
 extension UserDefaults {
