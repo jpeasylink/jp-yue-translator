@@ -119,7 +119,7 @@ final class AppModel: ObservableObject {
         speaker.stop()
         autoActive = true
         heard = false
-        setAutoStatus("聞いています（自動判別）", "聽緊（自動分語言）")
+        setAutoStatus(Side.jp.lang.t("聞いています（自動判別）", "聽緊（自動分語言）", "Listening (auto)"), Side.hk.lang.t("聞いています（自動判別）", "聽緊（自動分語言）", "Listening (auto)"))
         do {
             try speech.start(locales: [Side.jp.locale, Side.hk.locale], onText: { [weak self] t in
                 guard let self, self.autoActive else { return }
@@ -172,27 +172,21 @@ final class AppModel: ObservableObject {
         idleTask?.cancel()
         let t = speech.stopAll()
         autoActive = false
-        let ja = t[Side.jp.locale] ?? "", yue = t[Side.hk.locale] ?? ""
-        guard !(ja.isEmpty && yue.isEmpty) else { setAutoStatus(nil, nil); autoListen(.jp); return }
+        let top = t[Side.jp.locale] ?? "", bot = t[Side.hk.locale] ?? ""
+        guard !(top.isEmpty && bot.isEmpty) else { setAutoStatus(nil, nil); autoListen(.jp); return }
         // only one recognizer heard anything: that is the language
-        if yue.isEmpty { setAutoStatus(nil, nil); translate(.jp, ja); return }
-        if ja.isEmpty { setAutoStatus(nil, nil); translate(.hk, yue); return }
+        if bot.isEmpty { setAutoStatus(nil, nil); translate(.jp, top); return }
+        if top.isEmpty { setAutoStatus(nil, nil); translate(.hk, bot); return }
         detecting = true
-        setAutoStatus("判別中…", "分緊係咩語言…")
+        setAutoStatus("…", "…")
         Task {
-            let prompt = Claude.detectPrompt(ja: ja, yue: yue, history: history)
-            let r = (try? await Claude.stream(prompt, model: "claude-haiku-5-5", onText: { _ in })) ?? ""
+            let prompt = Claude.detectPrompt(a: Side.jp.lang, aText: top, b: Side.hk.lang, bText: bot, history: history)
+            let r = ((try? await Claude.stream(prompt, model: "claude-haiku-5-5", onText: { _ in })) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
             detecting = false
             setAutoStatus(nil, nil)
-            let w = r.uppercased()
-            if w.contains("NONE") { autoListen(.jp); return }
-            if w.contains("YUE") { translate(.hk, yue) }
-            else if w.contains("JA") { translate(.jp, ja) }
-            else {
-                // could not ask Claude: Japanese text with kana is most likely Japanese
-                let kana = ja.unicodeScalars.filter { (0x3040...0x30FF).contains($0.value) }.count
-                translate(kana * 3 >= ja.count ? .jp : .hk, kana * 3 >= ja.count ? ja : yue)
-            }
+            if r.hasPrefix("NONE") { autoListen(.jp); return }
+            if r.hasPrefix("A") { translate(.jp, top) } else { translate(.hk, bot) }
         }
     }
 
@@ -215,7 +209,7 @@ final class AppModel: ObservableObject {
         active = nil
         live[side] = ""
         status[side] = nil
-        if !quiet { note = side == .jp ? "キャンセルしました" : "已取消，冇翻譯" }
+        if !quiet { note = side.lang.t("キャンセルしました", "已取消，冇翻譯", "Cancelled") }
     }
 
     // MARK: translate
@@ -224,7 +218,10 @@ final class AppModel: ObservableObject {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         guard !translating else { note = "翻譯緊，等一陣"; return }
-        history.append(Msg(from: side, src: text))
+        var m = Msg(from: side, src: text)
+        m.lang = side.lang
+        m.to = side.other.lang
+        history.append(m)
         run(history.count - 1)
     }
 
@@ -234,7 +231,7 @@ final class AppModel: ObservableObject {
         let m = history[i]
         let side = m.from
         status[side] = side.busy
-        let prompt = Claude.buildPrompt(from: side, text: m.src, history: Array(history[..<i]))
+        let prompt = Claude.buildPrompt(src: m.srcLang, dst: m.outLang, text: m.src, history: Array(history[..<i]))
         let id = m.id
         Task {
             do {
@@ -255,7 +252,7 @@ final class AppModel: ObservableObject {
                 update(id) { $0.out = g.out; $0.guess = g.guess; $0.done = true }
                 save()
                 if d.flag(K.speak, true) {
-                    speaker.speak(g.out, side: side.other) { [weak self] in self?.autoListen(next) }
+                    speaker.speak(g.out, side: side.other, lang: m.outLang) { [weak self] in self?.autoListen(next) }
                 } else {
                     autoListen(next)
                 }
@@ -290,39 +287,44 @@ final class AppModel: ObservableObject {
         enrich(id)
     }
 
-    /// kana readings for the Japanese (shown over kanji on the Cantonese side), and for what I said in Cantonese,
-    /// a back-translation of the Japanese into Cantonese and English so I can check it
+    /// kana readings for any Japanese (shown over kanji to the non-Japanese side), and for what I said in Cantonese,
+    /// a back-translation into Cantonese (and English) so I can check it
     private func enrich(_ id: UUID) {
         guard d.flag(K.extras, true), let m = history.first(where: { $0.id == id }) else { return }
-        let ja = m.from == .hk ? m.out : m.src
-        let wantBack = m.from == .hk
-        guard !ja.isEmpty, ja.range(of: "\\p{Han}", options: .regularExpression) != nil || wantBack else { return }
-        var prompt = """
-        Japanese text:
-        \(ja)
-
-        Tasks:
-        1. "readings": list every word in the text that contains kanji, in the order they appear, as [word exactly as written in the text, reading in hiragana]. Include okurigana in the word if it is attached, e.g. [["東京","とうきょう"],["行きます","いきます"]].
-        """
-        if wantBack {
-            prompt += """
-
-            2. "yue": translate the Japanese text back into Hong Kong Cantonese (Traditional Chinese, colloquial), faithfully and literally enough that a Cantonese speaker can check whether the Japanese says what was meant, including its politeness level.
-            3. "en": the same check in English.
-            """
+        let ja = m.jaText ?? ""
+        let wantRb = !ja.isEmpty && ja.range(of: "\\p{Han}", options: .regularExpression) != nil
+        let wantBack = m.srcLang == .yue && !m.out.isEmpty
+        let wantEn = wantBack && m.outLang != .en
+        guard wantRb || wantBack else { return }
+        var parts: [String] = []
+        var keys: [String] = []
+        var prompt = ""
+        if wantRb {
+            prompt += "Japanese text A:\n\(ja)\n\n"
+            parts.append("\"readings\": list every word in text A that contains kanji, in the order they appear, as [word exactly as written in the text, reading in hiragana]. Include okurigana in the word if it is attached, e.g. [[\"東京\",\"とうきょう\"],[\"行きます\",\"いきます\"]].")
+            keys.append("\"readings\": [...]")
         }
-        prompt += "\nReply with only a JSON object: {\"readings\": [...]" + (wantBack ? ", \"yue\": \"...\", \"en\": \"...\"" : "") + "}"
+        if wantBack {
+            prompt += "\(m.outLang.english) text B:\n\(m.out)\n\n"
+            parts.append("\"yue\": translate text B back into Hong Kong Cantonese (Traditional Chinese, colloquial), faithfully and literally enough that a Cantonese speaker can check whether it says what was meant, including its politeness level.")
+            keys.append("\"yue\": \"...\"")
+            if wantEn {
+                parts.append("\"en\": the same check of text B in English.")
+                keys.append("\"en\": \"...\"")
+            }
+        }
+        prompt += "Tasks:\n" + parts.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
+        prompt += "\nReply with only a JSON object: {" + keys.joined(separator: ", ") + "}"
+        let out = m.out
         Task {
             guard let raw = try? await Claude.stream(prompt, model: "claude-haiku-5-5", onText: { _ in }),
                   let a = raw.firstIndex(of: "{"), let b = raw.lastIndex(of: "}"),
                   let j = try? JSONSerialization.jsonObject(with: Data(raw[a...b].utf8)) as? [String: Any] else { return }
             update(id) { m in
-                guard (m.from == .hk ? m.out : m.src) == ja else { return }
-                if let r = j["readings"] as? [[String]] { m.rb = r }
-                if wantBack {
-                    m.yue = (j["yue"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                    m.en = (j["en"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                }
+                guard m.out == out else { return }
+                if wantRb, let r = j["readings"] as? [[String]] { m.rb = r }
+                if wantBack { m.yue = (j["yue"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+                if wantEn { m.en = (j["en"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
             }
             save()
         }
@@ -351,9 +353,9 @@ final class AppModel: ObservableObject {
     func summarize(_ convoID: UUID?) async throws {
         let msgs = convoID.flatMap { id in convos.first { $0.id == id }?.msgs } ?? history.filter { $0.done && !$0.failed && $0.skipped != true }
         guard !msgs.isEmpty else { return }
-        let lines = msgs.map { ($0.from == .jp ? "日本人" : "香港人") + "：" + $0.src + "（譯：" + $0.out + "）" }.joined(separator: "\n")
+        let lines = msgs.map { "講" + $0.srcLang.label + "嘅人：" + $0.src + "（譯：" + $0.out + "）" }.joined(separator: "\n")
         let prompt = """
-        Below is a conversation between a Japanese speaker and a Hong Kong Cantonese speaker, through an interpreter.
+        Below is a conversation between people speaking different languages (Japanese, Hong Kong Cantonese or English), through an interpreter.
 
         <conversation>
         \(lines)
@@ -377,11 +379,11 @@ final class AppModel: ObservableObject {
 
     func transcript(msgs: [Msg], summary: String, date: Date) -> String {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm"
-        var t = "日粵翻譯 對話記錄 \(f.string(from: date))\n"
+        var t = "翻譯 對話記錄 \(f.string(from: date))\n"
         if !summary.isEmpty { t += "\n【摘要】\n\(summary)\n" }
         t += "\n【對話】\n"
         for m in msgs {
-            t += (m.from == .jp ? "日：" : "粵：") + m.src + "\n　→ " + m.out + "\n"
+            t += m.srcLang.short + "：" + m.src + "\n　→ " + m.out + "\n"
         }
         return t
     }

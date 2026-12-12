@@ -1,20 +1,48 @@
 import Foundation
 
+/// a language either person can speak
+enum Lang: String, Codable, CaseIterable, Identifiable {
+    case ja, yue, en
+    var id: String { rawValue }
+    /// locale for Apple's speech recognizer and voices
+    var locale: String { switch self { case .ja: "ja-JP"; case .yue: "zh-HK"; case .en: "en-US" } }
+    /// its own name, on the language chip
+    var name: String { switch self { case .ja: "日本語"; case .yue: "廣東話"; case .en: "English" } }
+    /// in Cantonese, for menus
+    var label: String { switch self { case .ja: "日文"; case .yue: "廣東話"; case .en: "英文" } }
+    var short: String { switch self { case .ja: "日"; case .yue: "粵"; case .en: "EN" } }
+    var english: String { switch self { case .ja: "Japanese"; case .yue: "Hong Kong Cantonese"; case .en: "English" } }
+    /// pick the text for someone who speaks this language
+    func t(_ ja: String, _ yue: String, _ en: String) -> String { switch self { case .ja: ja; case .yue: yue; case .en: en } }
+    /// the name of another language, in this one
+    func nameOf(_ l: Lang) -> String {
+        t(["ja": "日本語", "yue": "広東語", "en": "英語"][l.rawValue]!, l.label, ["ja": "Japanese", "yue": "Cantonese", "en": "English"][l.rawValue]!)
+    }
+}
+
+/// a half of the screen: jp = the top (the other person), hk = the bottom (me). Each picks its language.
 enum Side: String, Codable, CaseIterable {
     case jp, hk
     var other: Side { self == .jp ? .hk : .jp }
-    /// locale for Apple's speech recognizer and voices
-    var locale: String { self == .jp ? "ja-JP" : "zh-HK" }
-    var name: String { self == .jp ? "日本語" : "廣東話" }
-    var listen: String { self == .jp ? "聞いています…" : "聽緊…" }
-    var prep: String { self == .jp ? "準備中…" : "準備緊…" }
-    var idle: String { self == .jp ? "マイクを押して話す" : "撳咪講嘢" }
-    var busy: String { self == .jp ? "翻訳中…" : "翻譯緊…" }
-    var empty: String { self == .jp ? "ここに広東語の翻訳が表示されます。" : "日文翻譯會喺度顯示。" }
-    var placeholder: String { self == .jp ? "日本語で入力…" : "打廣東話…" }
-    var send: String { self == .jp ? "翻訳" : "翻譯" }
-    var play: String { self == .jp ? "🔊 再生" : "🔊 讀出" }
-    var fix: String { self == .jp ? "✏️ 修正" : "✏️ 改" }
+    var langKey: String { self == .jp ? K.langTop : K.langBottom }
+    var lang: Lang { Lang(rawValue: UserDefaults.standard.str(langKey, self == .jp ? "ja" : "yue")) ?? (self == .jp ? .ja : .yue) }
+    /// set this side's language; if the other side had it, they swap
+    func setLang(_ l: Lang) {
+        let old = lang
+        if other.lang == l { UserDefaults.standard.set(old.rawValue, forKey: other.langKey) }
+        UserDefaults.standard.set(l.rawValue, forKey: langKey)
+    }
+    var locale: String { lang.locale }
+    var name: String { lang.name }
+    var listen: String { lang.t("聞いています…", "聽緊…", "Listening…") }
+    var prep: String { lang.t("準備中…", "準備緊…", "Getting ready…") }
+    var idle: String { lang.t("マイクを押して話す", "撳咪講嘢", "Tap the mic to speak") }
+    var busy: String { lang.t("翻訳中…", "翻譯緊…", "Translating…") }
+    var empty: String {
+        let o = lang.nameOf(other.lang)
+        return lang.t("ここに\(o)の翻訳が表示されます。", "\(o)翻譯會喺度顯示。", "Translations from \(o) appear here.")
+    }
+    var placeholder: String { lang.t("日本語で入力…", "打廣東話…", "Type in English…") }
 }
 
 struct Msg: Codable, Identifiable, Equatable {
@@ -35,6 +63,13 @@ struct Msg: Codable, Identifiable, Equatable {
     var rb: [[String]]? = nil
     /// when it was said (missing in conversations saved by build 1-3)
     var at: Date? = Date()
+    /// languages said in and translated into (missing before build 6: then Japanese top, Cantonese bottom)
+    var lang: Lang? = nil
+    var to: Lang? = nil
+    var srcLang: Lang { lang ?? (from == .jp ? .ja : .yue) }
+    var outLang: Lang { to ?? (from == .jp ? .yue : .ja) }
+    /// the Japanese text in it, if any (gets kana readings)
+    var jaText: String? { srcLang == .ja ? src : (outLang == .ja ? out : nil) }
 }
 
 /// a finished conversation, kept in the history list
@@ -73,7 +108,7 @@ enum Topics {
 enum K {
     static let key = "apiKey", model = "model", effort = "effort", speak = "autoSpeak", flat = "flat"
     static let silence = "silence", topic = "topic", custom = "customTopic", note = "note", extras = "extras"
-    static let log = "log", convos = "convos", handsFree = "handsFree", airpods = "airpods"
+    static let log = "log", convos = "convos", handsFree = "handsFree", airpods = "airpods", langTop = "langTop", langBottom = "langBottom"
 }
 
 extension UserDefaults {

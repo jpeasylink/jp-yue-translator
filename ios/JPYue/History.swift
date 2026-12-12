@@ -54,7 +54,7 @@ struct HistoryView: View {
                 Spacer()
                 Text("\(topicLabel(topic)) · \(msgs.count) 句").font(.caption).foregroundStyle(.secondary)
             }
-            Text(msgs.first.map { $0.from == .hk ? $0.src : $0.out } ?? "").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            Text(msgs.first.map { $0.srcLang == .yue ? $0.src : ($0.outLang == .yue ? $0.out : $0.src) } ?? "").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
         }
     }
 }
@@ -94,7 +94,7 @@ struct ConvoDetail: View {
                 ForEach(msgs) { m in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
-                            Text(m.from == .jp ? "日" : "粵")
+                            Text(m.srcLang.short)
                                 .font(.caption.weight(.bold))
                                 .padding(.horizontal, 7).padding(.vertical, 2)
                                 .background(Theme.accent(m.from).opacity(0.2), in: Capsule())
