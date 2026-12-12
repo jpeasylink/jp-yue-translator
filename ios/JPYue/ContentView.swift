@@ -104,6 +104,7 @@ struct HalfView: View {
 
     private var accent: Color { Theme.accent(side) }
     // read so the view redraws when either side's language changes
+    @AppStorage(K.capSize) private var capSize = 13.0
     @AppStorage(K.langTop) private var langTop = "ja"
     @AppStorage(K.langBottom) private var langBottom = "yue"
     private var L: Lang { _ = langTop; _ = langBottom; return side.lang }
@@ -255,8 +256,8 @@ struct HalfView: View {
 
     private func caption(_ label: String, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(Theme.faint)
-            Text(text).font(.caption).foregroundStyle(Theme.muted)
+            Text(label).font(.system(size: capSize * 0.85, weight: .semibold)).foregroundStyle(Theme.faint)
+            Text(text).font(.system(size: capSize)).foregroundStyle(Theme.muted)
         }
     }
 
@@ -289,7 +290,11 @@ struct HalfView: View {
                 if !m.yue.isEmpty { caption("回譯", m.yue) }
                 if !m.en.isEmpty { caption("EN", m.en) }
                 if m.done {
-                    HStack { Spacer(); iconButton("pencil") { startEdit(m, "src") } }
+                    HStack {
+                        Spacer()
+                        if let a = m.audio { iconButton("waveform") { model.speaker.playClip(a, side: side) } }
+                        iconButton("pencil") { startEdit(m, "src") }
+                    }
                 }
             }
             .padding(12)
@@ -309,6 +314,7 @@ struct HalfView: View {
                 if m.done && !m.out.isEmpty {
                     HStack(spacing: 4) {
                         Spacer()
+                        if let a = m.audio { iconButton("waveform") { model.speaker.playClip(a, side: side) } }
                         iconButton("speaker.wave.2") { model.speaker.speak(m.out, side: side, lang: m.outLang) }
                         iconButton("pencil") { startEdit(m, "out") }
                     }
@@ -334,6 +340,9 @@ struct SettingsView: View {
     @AppStorage(K.model) private var modelId = "claude-opus-5-5"
     @AppStorage(K.effort) private var effort = "medium"
     @AppStorage(K.silence) private var silence = 3.0
+    @AppStorage(K.rate) private var rate = 0.5
+    @AppStorage(K.capSize) private var capSize = 13.0
+    @AppStorage(K.record) private var record = true
     @AppStorage(K.extras) private var extras = true
     @AppStorage(K.custom) private var custom = ""
     @AppStorage(K.note) private var note = ""
@@ -370,6 +379,27 @@ struct SettingsView: View {
                         Text("5 秒").tag(5.0)
                         Text("唔自動，自己撳停").tag(0.0)
                     }
+                    VStack(alignment: .leading) {
+                        Text("讀出語速：\(rate < 0.42 ? "慢" : rate > 0.56 ? "快" : "正常")")
+                        HStack {
+                            Text("慢").font(.caption)
+                            Slider(value: $rate, in: 0.3...0.65, step: 0.025)
+                            Text("快").font(.caption)
+                        }
+                    }
+                    VStack(alignment: .leading) {
+                        Text("回譯同英文字體大小")
+                        HStack {
+                            Text("A").font(.caption)
+                            Slider(value: $capSize, in: 11...24, step: 1)
+                            Text("A").font(.title3)
+                        }
+                        HStack(spacing: 6) {
+                            Text("回譯").font(.system(size: capSize * 0.85, weight: .semibold)).foregroundStyle(.secondary)
+                            Text("我想買兩個").font(.system(size: capSize))
+                        }
+                    }
+                    Toggle("自動錄低每句原聲", isOn: $record)
                     HStack {
                         Button("🔊 試日文") { model.speaker.speak("こんにちは。翻訳アプリのテストです。", side: .jp, lang: .ja) }
                         Spacer()
@@ -386,7 +416,7 @@ struct SettingsView: View {
                 Section {
                     TextEditor(text: $note).frame(minHeight: 90)
                 } header: { Text("補充資料（可以唔填）") } footer: { Text("品牌、產品名、店名、人名等，每次翻譯都會參考。") }
-                Section { Text("iOS 版 1.0 (8)").foregroundStyle(.secondary) }
+                Section { Text("iOS 版 1.0 (9)").foregroundStyle(.secondary) }
             }
             .navigationTitle("設定")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }

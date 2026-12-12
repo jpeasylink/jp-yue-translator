@@ -40,6 +40,9 @@ final class AppModel: ObservableObject {
         Task { await start(side) }
     }
 
+    /// the recording of the line being said now
+    private var clip: String?
+
     private func start(_ side: Side) async {
         if !askedPermission {
             if let err = await SpeechInput.askPermission() { note = err; return }
@@ -50,8 +53,9 @@ final class AppModel: ObservableObject {
         live[side] = ""
         status[side] = side.prep
         note = ""
+        clip = d.flag(K.record, true) ? UUID().uuidString + ".m4a" : nil
         do {
-            try speech.start(locale: side.locale, onText: { [weak self] t in
+            try speech.start(locale: side.locale, recordTo: clip.map(Clips.url), onText: { [weak self] t in
                 guard let self, self.active == side else { return }
                 self.live[side] = t
                 self.status[side] = side.listen
@@ -88,7 +92,9 @@ final class AppModel: ObservableObject {
         active = nil
         live[side] = ""
         status[side] = nil
-        if !text.isEmpty { translate(side, text) }
+        let c = clip
+        clip = nil
+        if text.isEmpty { Clips.delete(c) } else { translate(side, text, clip: c) }
     }
 
     /// stop the mic and any voice (before subtitle mode takes the mic)
@@ -101,6 +107,8 @@ final class AppModel: ObservableObject {
         guard active == side else { return }
         silenceTask?.cancel()
         speech.stop()
+        Clips.delete(clip)
+        clip = nil
         active = nil
         live[side] = ""
         status[side] = nil
@@ -109,13 +117,14 @@ final class AppModel: ObservableObject {
 
     // MARK: translate
 
-    func translate(_ side: Side, _ raw: String) {
+    func translate(_ side: Side, _ raw: String, clip: String? = nil) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        guard !translating else { note = "翻譯緊，等一陣"; return }
+        guard !text.isEmpty else { Clips.delete(clip); return }
+        guard !translating else { note = "翻譯緊，等一陣"; Clips.delete(clip); return }
         var m = Msg(from: side, src: text)
         m.lang = side.lang
         m.to = side.other.lang
+        m.audio = clip
         history.append(m)
         run(history.count - 1)
     }
@@ -232,6 +241,7 @@ final class AppModel: ObservableObject {
     }
 
     func deleteConvos(_ ids: Set<UUID>) {
+        convos.filter { ids.contains($0.id) }.flatMap { $0.msgs }.forEach { Clips.delete($0.audio) }
         convos.removeAll { ids.contains($0.id) }
         saveConvos()
     }

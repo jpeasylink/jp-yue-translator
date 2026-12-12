@@ -100,6 +100,11 @@ struct ConvoDetail: View {
                                 .background(Theme.accent(m.from).opacity(0.2), in: Capsule())
                                 .foregroundStyle(Theme.accent(m.from))
                             if let at = m.at { Text(dateFmt.string(from: at)).font(.caption2).foregroundStyle(Theme.faint) }
+                            if let a = m.audio {
+                                Button { model.speaker.playClip(a, side: m.from) } label: {
+                                    Label("原聲", systemImage: "waveform").font(.caption)
+                                }.buttonStyle(.borderless)
+                            }
                         }
                         Text(m.src).font(.body)
                         Text(m.out).font(.subheadline).foregroundStyle(Theme.muted)

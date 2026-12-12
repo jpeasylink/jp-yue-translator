@@ -1,9 +1,35 @@
 import AVFoundation
 import Speech
 
+/// Recordings of what each person said, one file per line, kept with the conversation.
+enum Clips {
+    static var dir: URL {
+        let d = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("clips")
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+    static func url(_ name: String) -> URL { dir.appendingPathComponent(name) }
+    static func delete(_ name: String?) { if let name { try? FileManager.default.removeItem(at: url(name)) } }
+}
+
+/// Writes the mic sound to an AAC file while the recognizer listens.
+final class Recorder {
+    private var file: AVAudioFile?
+    private let lock = NSLock()
+    func open(_ url: URL, format: AVAudioFormat) {
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: format.sampleRate,
+                                       AVNumberOfChannelsKey: format.channelCount, AVEncoderBitRateKey: 64000]
+        let f = try? AVAudioFile(forWriting: url, settings: settings, commonFormat: format.commonFormat, interleaved: format.isInterleaved)
+        lock.lock(); file = f; lock.unlock()
+    }
+    func write(_ b: AVAudioPCMBuffer) { lock.lock(); try? file?.write(from: b); lock.unlock() }
+    func close() { lock.lock(); file = nil; lock.unlock() }
+}
+
 /// Apple's speech recognizer fed from the mic: the same engine as keyboard dictation.
 final class SpeechInput {
     private let engine = AVAudioEngine()
+    private let recorder = Recorder()
     private var requests: [SFSpeechAudioBufferRecognitionRequest] = []
     private var tasks: [SFSpeechRecognitionTask] = []
     private var gen = 0
@@ -21,14 +47,14 @@ final class SpeechInput {
         return nil
     }
 
-    func start(locale: String, onText: @escaping (String) -> Void, onEnd: @escaping (String?) -> Void) throws {
-        try start(locales: [locale], onText: { onText($0[locale] ?? "") }, onEnd: onEnd)
+    func start(locale: String, recordTo: URL? = nil, onText: @escaping (String) -> Void, onEnd: @escaping (String?) -> Void) throws {
+        try start(locales: [locale], recordTo: recordTo, onText: { onText($0[locale] ?? "") }, onEnd: onEnd)
     }
 
     /// The same mic sound goes to one recognizer per locale (auto language mode uses Japanese and Cantonese together).
     /// onText: the text heard so far, by locale; onEnd: every recognizer stopped by itself (error message or nil)
     /// subtitles: keep other apps' sound playing (a podcast), and recognize on the device when it can (no one-minute limit)
-    func start(locales: [String], subtitles: Bool = false, onText: @escaping ([String: String]) -> Void, onEnd: @escaping (String?) -> Void) throws {
+    func start(locales: [String], subtitles: Bool = false, recordTo: URL? = nil, onText: @escaping ([String: String]) -> Void, onEnd: @escaping (String?) -> Void) throws {
         stop()
         gen += 1
         let myGen = gen
@@ -58,7 +84,12 @@ final class SpeechInput {
         let input = engine.inputNode
         let fmt = input.outputFormat(forBus: 0)
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: fmt) { buf, _ in reqs.forEach { $0.append(buf) } }
+        if let recordTo { recorder.open(recordTo, format: fmt) }
+        let rec = recorder
+        input.installTap(onBus: 0, bufferSize: 1024, format: fmt) { buf, _ in
+            reqs.forEach { $0.append(buf) }
+            rec.write(buf)
+        }
         engine.prepare()
         try engine.start()
 
@@ -106,6 +137,7 @@ final class SpeechInput {
     }
 
     private func stopEngine() {
+        recorder.close()
         if engine.isRunning { engine.stop() }
         engine.inputNode.removeTap(onBus: 0)
     }
@@ -176,8 +208,19 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         done = then
         let u = AVSpeechUtterance(string: text)
         u.voice = voice(for: lang ?? side.lang)
+        u.rate = Float(UserDefaults.standard.num(K.rate, Double(AVSpeechUtteranceDefaultSpeechRate)))
         synth.speak(u)
     }
 
-    func stop() { done = nil; synth.stopSpeaking(at: .immediate) }
+    func stop() { done = nil; synth.stopSpeaking(at: .immediate); player?.stop() }
+
+    private var player: AVAudioPlayer?
+    /// play back the recording of what someone said
+    func playClip(_ name: String, side: Side) {
+        stop()
+        try? AudioRoute.configure(speakFor: side)
+        player = try? AVAudioPlayer(contentsOf: Clips.url(name))
+        player?.volume = 1
+        player?.play()
+    }
 }

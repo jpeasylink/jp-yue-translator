@@ -66,6 +66,8 @@ struct Msg: Codable, Identifiable, Equatable {
     /// languages said in and translated into (missing before build 6: then Japanese top, Cantonese bottom)
     var lang: Lang? = nil
     var to: Lang? = nil
+    /// file name of the recording of what was said (see Clips)
+    var audio: String? = nil
     var srcLang: Lang { lang ?? (from == .jp ? .ja : .yue) }
     var outLang: Lang { to ?? (from == .jp ? .yue : .ja) }
     /// the Japanese text in it, if any (gets kana readings)
@@ -108,7 +110,7 @@ enum Topics {
 enum K {
     static let key = "apiKey", model = "model", effort = "effort", speak = "autoSpeak", flat = "flat"
     static let silence = "silence", topic = "topic", custom = "customTopic", note = "note", extras = "extras"
-    static let log = "log", convos = "convos", handsFree = "handsFree", airpods = "airpods", langTop = "langTop", langBottom = "langBottom"
+    static let log = "log", convos = "convos", handsFree = "handsFree", airpods = "airpods", langTop = "langTop", langBottom = "langBottom", rate = "rate", capSize = "capSize", record = "record"
 }
 
 extension UserDefaults {
