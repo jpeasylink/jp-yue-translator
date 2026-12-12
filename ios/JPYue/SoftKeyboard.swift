@@ -56,11 +56,7 @@ struct SoftKeyboard: View {
                 }
                 .buttonStyle(.plain)
                 Spacer()
-                Button { onMic() } label: {
-                    Image(systemName: "mic").font(.system(size: 24)).foregroundStyle(.white)
-                        .frame(width: 50, height: 40)
-                }
-                .buttonStyle(.plain)
+                Color.clear.frame(width: 50, height: 40)
             }
             .padding(.horizontal, 10)
         }
