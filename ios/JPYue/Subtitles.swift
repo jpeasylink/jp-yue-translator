@@ -23,6 +23,8 @@ final class SubtitleModel: ObservableObject {
     /// how much of the recognizer's text is already sent for translation
     private var used = 0
     private var full = ""
+    /// the recognizer's text that was already sent, to notice when it starts a fresh text after a pause
+    private var sentText = ""
     private var pauseTask: Task<Void, Never>?
     private var queue: [UUID] = []
     private var working = false
@@ -53,11 +55,22 @@ final class SubtitleModel: ObservableObject {
     private func listen() {
         used = 0
         full = ""
+        sentText = ""
         let loc = src.locale
         do {
             try speech.start(locales: [loc], subtitles: true, onText: { [weak self] t in
                 guard let self, self.running else { return }
-                self.full = t[loc] ?? ""
+                let new = t[loc] ?? ""
+                // after a pause the recognizer often starts its text again from empty instead of adding on:
+                // then nothing of the new text has been sent yet
+                if self.used > 0 {
+                    let k = min(6, self.sentText.count)
+                    if new.count < self.used || !new.hasPrefix(String(self.sentText.prefix(k))) {
+                        self.used = 0
+                        self.sentText = ""
+                    }
+                }
+                self.full = new
                 self.partial = self.pending
                 self.armPause()
                 // long piece with a sentence end: send it now without waiting for a pause
@@ -103,6 +116,7 @@ final class SubtitleModel: ObservableObject {
         let rest = String(full.dropFirst(used))
         let lead = rest.count - rest.drop(while: { $0.isWhitespace }).count
         used += lead + piece.count
+        sentText = String(full.prefix(used))
         partial = pending
         let line = SubLine(src: piece.trimmingCharacters(in: .whitespacesAndNewlines))
         lines.append(line)
