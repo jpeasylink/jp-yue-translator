@@ -12,6 +12,19 @@ struct JPYueApp: App {
     }
 }
 
+// MARK: theme
+enum Theme {
+    static let bg = Color(red: 0.043, green: 0.047, blue: 0.063)        // whole screen
+    static let surface = Color(red: 0.075, green: 0.082, blue: 0.106)   // each half
+    static let card = Color(red: 0.118, green: 0.125, blue: 0.161)      // message cards, input
+    static let muted = Color(white: 0.62)
+    static let faint = Color(white: 0.42)
+    static let warn = Color(red: 1.0, green: 0.74, blue: 0.30)
+    static func accent(_ s: Side) -> Color {
+        s == .jp ? Color(red: 0.42, green: 0.52, blue: 1.0) : Color(red: 1.0, green: 0.50, blue: 0.36)
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
     @AppStorage(K.flat) private var flat = false
@@ -23,40 +36,55 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             HalfView(side: .jp)
-                .background(Color(red: 0.05, green: 0.06, blue: 0.16))
                 .rotationEffect(.degrees(flat ? 0 : 180))
             controls
             HalfView(side: .hk)
-                .background(Color(red: 0.07, green: 0.07, blue: 0.08))
         }
-        .background(Color.black)
+        .background(Theme.bg.ignoresSafeArea())
         .sheet(isPresented: $showSettings) { SettingsView() }
         .onAppear { if apiKey.isEmpty { showSettings = true } }
     }
 
     private var controls: some View {
         VStack(spacing: 6) {
-            HStack(spacing: 14) {
-                Toggle("自動讀出", isOn: $autoSpeak).toggleStyle(.button)
-                Toggle("唔反轉上半", isOn: $flat).toggleStyle(.button)
-                Button("清除") { model.clear() }
+            HStack(spacing: 8) {
+                iconToggle(autoSpeak ? "speaker.wave.2.fill" : "speaker.slash", on: autoSpeak) { autoSpeak.toggle() }
+                iconToggle("arrow.up.arrow.down", on: !flat) { flat.toggle() }
                 Menu {
                     Picker("主題", selection: $topic) {
                         ForEach(Topics.list, id: \.id) { Text($0.label).tag($0.id) }
                     }
                 } label: {
-                    Text(Topics.list.first { $0.id == topic }?.label ?? "主題").lineLimit(1)
+                    HStack(spacing: 4) {
+                        Image(systemName: "tag")
+                        Text(Topics.list.first { $0.id == topic }?.label ?? "主題").lineLimit(1)
+                    }
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 12).frame(height: 34)
+                    .background(Theme.card, in: Capsule())
+                    .foregroundStyle(.white)
                 }
-                Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                Spacer(minLength: 0)
+                iconToggle("trash", on: false) { model.clear() }
+                iconToggle("gearshape", on: false) { showSettings = true }
             }
-            .font(.footnote)
             if !model.note.isEmpty {
-                Text(model.note).font(.footnote).foregroundStyle(.orange).multilineTextAlignment(.center)
+                Text(model.note).font(.caption).foregroundStyle(Theme.warn)
+                    .multilineTextAlignment(.center).frame(maxWidth: .infinity)
             }
         }
-        .padding(.vertical, 8).padding(.horizontal, 10)
-        .frame(maxWidth: .infinity)
-        .background(Color.black)
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(Theme.bg)
+    }
+
+    private func iconToggle(_ icon: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 34, height: 34)
+                .background(on ? Color.white.opacity(0.16) : Theme.card, in: Circle())
+                .foregroundStyle(on ? .white : Theme.muted)
+        }
     }
 }
 
@@ -69,55 +97,48 @@ struct HalfView: View {
     @State private var editText = ""
     @State private var editField = "src"
 
+    private var accent: Color { Theme.accent(side) }
+    private var recording: Bool { model.active == side }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(side.name).font(.headline)
-                Spacer()
-                Text(model.statusText(side)).font(.footnote).foregroundStyle(.secondary)
-            }
+        VStack(spacing: 10) {
+            header
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
+                    LazyVStack(spacing: 10) {
                         if model.history.isEmpty {
-                            Text(side.empty).foregroundStyle(.secondary)
+                            VStack(spacing: 8) {
+                                Image(systemName: "text.bubble").font(.title2)
+                                Text(side.empty).font(.subheadline)
+                            }
+                            .foregroundStyle(Theme.faint)
+                            .frame(maxWidth: .infinity).padding(.top, 30)
                         }
                         ForEach(Array(model.history.enumerated()), id: \.element.id) { i, m in
                             row(m, last: i == model.history.count - 1).id(m.id)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
                 }
+                .scrollIndicators(.hidden)
                 .onChange(of: model.history) { _, h in
                     if let last = h.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
                 }
             }
             if let t = model.live[side], !t.isEmpty {
-                Text(t).foregroundStyle(.yellow).font(.body)
-            }
-            HStack(spacing: 10) {
-                Button { focused = false; model.tapMic(side) } label: {
-                    Image(systemName: model.active == side ? "stop.fill" : "mic.fill")
-                        .font(.title2)
-                        .frame(width: 60, height: 60)
-                        .background(model.active == side ? Color.red : Color.gray.opacity(0.6))
-                        .clipShape(Circle())
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "waveform").foregroundStyle(accent)
+                    Text(t).font(.body).foregroundStyle(.white)
                 }
-                .foregroundStyle(.white)
-                if model.active == side {
-                    Button(side == .jp ? "✕ やめる" : "✕ 取消") { model.cancel(side) }
-                        .buttonStyle(.bordered)
-                }
-                TextField(side.placeholder, text: $input)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($focused)
-                    .submitLabel(.send)
-                    .onSubmit(send)
-                Button(side.send, action: send).buttonStyle(.bordered)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
             }
+            inputBar
         }
-        .padding(14)
+        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.surface)
         .alert(editField == "src" ? (side == .jp ? "聞き取りを修正" : "改返講咗乜") : (side == .jp ? "翻訳を修正" : "改翻譯"),
                isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
             TextField("", text: $editText)
@@ -128,6 +149,57 @@ struct HalfView: View {
                 editing = nil
             }
             Button(side == .jp ? "やめる" : "取消", role: .cancel) { editing = nil }
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            Text(side.name)
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(accent.opacity(0.18), in: Capsule())
+                .foregroundStyle(accent)
+            Spacer()
+            HStack(spacing: 5) {
+                if recording { Circle().fill(Color.red).frame(width: 7, height: 7) }
+                Text(model.statusText(side))
+            }
+            .font(.caption).foregroundStyle(Theme.muted)
+        }
+    }
+
+    private var inputBar: some View {
+        HStack(spacing: 10) {
+            if recording {
+                Button { model.cancel(side) } label: {
+                    Image(systemName: "xmark").font(.system(size: 15, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .background(Theme.card, in: Circle())
+                        .foregroundStyle(Theme.muted)
+                }
+            }
+            HStack(spacing: 6) {
+                TextField(side.placeholder, text: $input)
+                    .focused($focused)
+                    .submitLabel(.send)
+                    .onSubmit(send)
+                if !input.isEmpty {
+                    Button(action: send) {
+                        Image(systemName: "arrow.up.circle.fill").font(.system(size: 26)).foregroundStyle(accent)
+                    }
+                }
+            }
+            .padding(.leading, 16).padding(.trailing, 8)
+            .frame(height: 48)
+            .background(Theme.card, in: Capsule())
+            Button { focused = false; model.tapMic(side) } label: {
+                Image(systemName: recording ? "stop.fill" : "mic.fill")
+                    .font(.system(size: 22, weight: .semibold))
+                    .frame(width: 58, height: 58)
+                    .background(recording ? Color.red : accent, in: Circle())
+                    .foregroundStyle(.white)
+                    .shadow(color: (recording ? Color.red : accent).opacity(0.45), radius: 10)
+            }
         }
     }
 
@@ -144,54 +216,86 @@ struct HalfView: View {
         editing = m
     }
 
+    private func iconButton(_ icon: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 14)).foregroundStyle(Theme.muted)
+                .frame(width: 30, height: 26)
+        }
+    }
+
+    private func caption(_ label: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(Theme.faint)
+            Text(text).font(.caption).foregroundStyle(Theme.muted)
+        }
+    }
+
+    private func warning(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.caption2)
+            Text(text).font(.caption)
+        }
+        .foregroundStyle(Theme.warn)
+    }
+
     @ViewBuilder
     private func row(_ m: Msg, last: Bool) -> some View {
         let mine = m.from == side
-        VStack(alignment: .leading, spacing: 4) {
-            if mine {
-                // what I said, with the translation small underneath
-                Text(m.src).font(.title3.weight(.semibold))
+        if mine {
+            // what I said: a tinted card on the right, translation small underneath
+            VStack(alignment: .leading, spacing: 6) {
+                Text(m.src).font(.body.weight(.medium)).foregroundStyle(.white)
                 if !m.out.isEmpty {
                     if side == .hk {
-                        HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text("→").font(.subheadline).foregroundStyle(.secondary)
-                            RubyText(text: m.out, rb: m.rb, size: 16, color: .secondaryLabel)
-                        }
+                        RubyText(text: m.out, rb: m.rb, size: 15, color: UIColor(white: 0.70, alpha: 1))
                     } else {
-                        Text("→ " + m.out).font(.subheadline).foregroundStyle(.secondary)
+                        Text(m.out).font(.subheadline).foregroundStyle(Theme.muted)
                     }
                 }
+                if m.done && !m.guess.isEmpty {
+                    warning((side == .jp ? "聞き取りが不確か。たぶん：" : "可能聽錯，AI 估你講：") + m.guess)
+                }
+                if side == .hk && !m.yue.isEmpty { caption("回譯", m.yue) }
+                if side == .hk && !m.en.isEmpty { caption("EN", m.en) }
                 if m.done {
-                    HStack(spacing: 14) {
-                        Button(side.fix) { startEdit(m, "src") }
-                    }.font(.footnote)
-                }
-                if m.done && !m.guess.isEmpty {
-                    Text((side == .jp ? "⚠️ 聞き取りが不確か。たぶん：" : "⚠️ 可能聽錯，AI 估你講：") + m.guess)
-                        .font(.footnote).foregroundStyle(.orange)
-                }
-                if side == .hk && !m.yue.isEmpty { Text("回譯：" + m.yue).font(.footnote).foregroundStyle(.secondary) }
-                if side == .hk && !m.en.isEmpty { Text("EN: " + m.en).font(.footnote).foregroundStyle(.secondary) }
-            } else {
-                // the other person's words, translated big
-                Text(m.out.isEmpty ? "…" : m.out)
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(m.done ? .primary : .secondary)
-                if side == .hk { RubyText(text: m.src, rb: m.rb, size: 16, color: .secondaryLabel) }
-                else { Text(m.src).font(.subheadline).foregroundStyle(.secondary) }
-                if m.done && !m.out.isEmpty {
-                    HStack(spacing: 14) {
-                        Button(side.play) { model.speaker.speak(m.out, side: side) }
-                        Button(side.fix) { startEdit(m, "out") }
-                    }.font(.footnote)
-                }
-                if m.done && !m.guess.isEmpty {
-                    Text(side == .jp ? "⚠️ 音声認識が不確かです" : "⚠️ 對方講嘅可能聽錯：" + m.guess)
-                        .font(.footnote).foregroundStyle(.orange)
+                    HStack { Spacer(); iconButton("pencil") { startEdit(m, "src") } }
                 }
             }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
+            .padding(.leading, 40)
+        } else {
+            // the other person's words, translated big
+            VStack(alignment: .leading, spacing: 6) {
+                Text(m.out.isEmpty ? "…" : m.out)
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(m.done ? .white : Theme.muted)
+                if side == .hk {
+                    RubyText(text: m.src, rb: m.rb, size: 15, color: UIColor(white: 0.62, alpha: 1))
+                } else {
+                    Text(m.src).font(.subheadline).foregroundStyle(Theme.muted)
+                }
+                if m.done && !m.guess.isEmpty {
+                    warning(side == .jp ? "音声認識が不確かです" : "對方講嘅可能聽錯：" + m.guess)
+                }
+                if m.done && !m.out.isEmpty {
+                    HStack(spacing: 4) {
+                        Spacer()
+                        iconButton("speaker.wave.2") { model.speaker.speak(m.out, side: side) }
+                        iconButton("pencil") { startEdit(m, "out") }
+                    }
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(alignment: .leading) {
+                if last { RoundedRectangle(cornerRadius: 2).fill(Theme.accent(side.other)).frame(width: 3).padding(.vertical, 14) }
+            }
+            .padding(.trailing, 24)
+            .opacity(last ? 1 : 0.7)
         }
-        .opacity(!mine && !last ? 0.6 : 1)
     }
 }
 
@@ -245,7 +349,7 @@ struct SettingsView: View {
                 Section {
                     TextEditor(text: $note).frame(minHeight: 90)
                 } header: { Text("補充資料（可以唔填）") } footer: { Text("品牌、產品名、店名、人名等，每次翻譯都會參考。") }
-                Section { Text("iOS 版 1.0 (2)").foregroundStyle(.secondary) }
+                Section { Text("iOS 版 1.0 (3)").foregroundStyle(.secondary) }
             }
             .navigationTitle("設定")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
