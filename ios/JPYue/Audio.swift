@@ -36,6 +36,8 @@ final class SpeechInput {
     /// text heard so far, by locale
     private(set) var texts: [String: String] = [:]
     var text: String { texts.values.first ?? "" }
+    /// how loud the mic is (0...1), a few times a second, on the main thread
+    var onLevel: ((Float) -> Void)?
 
     static func askPermission() async -> String? {
         let speech = await withCheckedContinuation { c in
@@ -75,20 +77,30 @@ final class SpeechInput {
             let r = SFSpeechAudioBufferRecognitionRequest()
             r.shouldReportPartialResults = true
             r.addsPunctuation = true
-            if subtitles && rec.supportsOnDeviceRecognition { r.requiresOnDeviceRecognition = true }
             if subtitles { r.taskHint = .dictation }
             return r
         }
         requests = reqs
 
-        let input = engine.inputNode
-        let fmt = input.outputFormat(forBus: 0)
-        input.removeTap(onBus: 0)
+        let fmt = engine.inputNode.outputFormat(forBus: 0)
+        guard fmt.sampleRate > 0, fmt.channelCount > 0 else {
+            throw NSError(domain: "jpyue", code: 3, userInfo: [NSLocalizedDescriptionKey: "收唔到咪嘅聲：可能通緊電話、Siri 或者另一個 app 用緊咪"])
+        }
+        let node = engine.inputNode
+        node.removeTap(onBus: 0)
         if let recordTo { recorder.open(recordTo, format: fmt) }
         let rec = recorder
-        input.installTap(onBus: 0, bufferSize: 1024, format: fmt) { buf, _ in
+        let level = onLevel
+        var n = 0
+        node.installTap(onBus: 0, bufferSize: 1024, format: fmt) { buf, _ in
             reqs.forEach { $0.append(buf) }
             rec.write(buf)
+            n += 1
+            if let level, n % 4 == 0, let ch = buf.floatChannelData?[0] {
+                var peak: Float = 0
+                for i in 0..<Int(buf.frameLength) { peak = max(peak, abs(ch[i])) }
+                DispatchQueue.main.async { level(peak) }
+            }
         }
         engine.prepare()
         try engine.start()
@@ -104,7 +116,7 @@ final class SpeechInput {
                         onText(self.texts)
                     }
                     if error != nil || (result?.isFinal ?? false) {
-                        if let e = error as NSError?, ![1110, 216, 301].contains(e.code) { lastErr = e.localizedDescription }
+                        if let e = error as NSError?, ![1110, 216, 301].contains(e.code) { lastErr = "\(e.localizedDescription)（\(e.code)）" }
                         ended += 1
                         if ended == recs.count {
                             self.stopEngine()

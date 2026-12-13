@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import AVFoundation
 
 struct SubLine: Identifiable, Equatable {
     let id = UUID()
@@ -14,6 +15,9 @@ final class SubtitleModel: ObservableObject {
     @Published var partial = ""
     @Published var running = false
     @Published var note = ""
+    /// what the mic is doing, always shown while running
+    @Published var status = ""
+    @Published var level: Float = 0
     @AppStorage("subSrc") var srcRaw = "ja"
     @AppStorage("subDst") var dstRaw = "yue"
     var src: Lang { Lang(rawValue: srcRaw) ?? .ja }
@@ -29,20 +33,73 @@ final class SubtitleModel: ObservableObject {
     private var queue: [UUID] = []
     private var working = false
     private let d = UserDefaults.standard
+    private var starting = false
+    /// when the current recognizer started, and whether it heard anything
+    private var startedAt = Date()
+    private var heard = false
+    private var quickEnds = 0
+    private var loudAt = Date.distantPast
+    private var watch: Task<Void, Never>?
+    private var interruption: NSObjectProtocol?
 
-    func toggle() { running ? stop() : start() }
+    init() {
+        speech.onLevel = { [weak self] p in
+            guard let self else { return }
+            self.level = p
+            if p > 0.02 { self.loudAt = Date() }
+        }
+        interruption = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
+            let t = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
+            Task { @MainActor in
+                guard let self, self.running else { return }
+                if t == .began { self.status = "俾電話或者其他 app 打斷咗，等緊…" }
+                if t == .ended { self.status = "重新開始收音…"; self.listen() }
+            }
+        }
+    }
+
+    func toggle() { running || starting ? stop() : start() }
 
     func start() {
+        starting = true
+        note = ""
+        status = "準備緊咪…"
         Task {
-            if let err = await SpeechInput.askPermission() { note = err; return }
+            if let err = await SpeechInput.askPermission() { note = err; status = ""; starting = false; return }
+            guard starting else { return }
+            starting = false
             running = true
-            note = ""
+            quickEnds = 0
             UIApplication.shared.isIdleTimerDisabled = true
             listen()
+            watchdog()
+        }
+    }
+
+    /// keep the status line honest: listening, hearing sound but no words, or hearing nothing
+    private func watchdog() {
+        watch?.cancel()
+        watch = Task { [weak self] in
+            while let self, self.running, !Task.isCancelled {
+                let quiet = Date().timeIntervalSince(self.loudAt)
+                let since = Date().timeIntervalSince(self.startedAt)
+                if quiet > 6 {
+                    self.status = "咪收唔到聲：將電話放近啲個喇叭，或者開大聲啲"
+                } else if !self.heard && since > 6 {
+                    self.status = "聽到聲，但認唔到\(self.src.label)：檢查下上面揀嘅語言啱唔啱"
+                } else {
+                    self.status = "收緊音（\(self.src.label)）"
+                }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
         }
     }
 
     func stop() {
+        starting = false
+        watch?.cancel()
+        status = ""
+        level = 0
         guard running else { return }
         running = false
         pauseTask?.cancel()
@@ -56,11 +113,15 @@ final class SubtitleModel: ObservableObject {
         used = 0
         full = ""
         sentText = ""
+        startedAt = Date()
+        heard = false
+        loudAt = Date()
         let loc = src.locale
         do {
             try speech.start(locales: [loc], subtitles: true, onText: { [weak self] t in
                 guard let self, self.running else { return }
                 let new = t[loc] ?? ""
+                if !new.isEmpty { self.heard = true; self.quickEnds = 0 }
                 // after a pause the recognizer often starts its text again from empty instead of adding on:
                 // then nothing of the new text has been sent yet
                 if self.used > 0 {
@@ -79,12 +140,18 @@ final class SubtitleModel: ObservableObject {
                 guard let self, self.running else { return }
                 // the recognizer stops now and then (time limit, error): keep what we have and start again
                 self.commit(all: true)
-                if let err { self.note = "語音識別：\(err)" }
-                Task { try? await Task.sleep(nanoseconds: 200_000_000); if self.running { self.listen() } }
+                // ending again and again straight away without a word: it isn't working, say so instead of looping
+                if !self.heard && Date().timeIntervalSince(self.startedAt) < 3 { self.quickEnds += 1 }
+                if self.quickEnds >= 3 {
+                    self.stop()
+                    self.note = "語音識別開唔到：\(err ?? "冇回應")。試下關咗字幕再開，或者去 iPhone 設定 → 一般 → 鍵盤，開「啟用聽寫」"
+                    return
+                }
+                if let err { self.note = "語音識別：\(err)，重新開始緊" }
+                Task { try? await Task.sleep(nanoseconds: 300_000_000); if self.running { self.listen() } }
             })
         } catch {
-            running = false
-            UIApplication.shared.isIdleTimerDisabled = false
+            stop()
             note = "開唔到咪：\(error.localizedDescription)"
         }
     }
@@ -213,13 +280,25 @@ struct SubtitleView: View {
                 .onChange(of: m.partial) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
             }
 
+            if !m.status.isEmpty {
+                HStack(spacing: 8) {
+                    // mic level, so you can see it hears something
+                    Capsule().fill(Theme.muted.opacity(0.3)).frame(width: 60, height: 6)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Color.green).frame(width: CGFloat(min(1, m.level * 4)) * 60, height: 6)
+                        }
+                    Text(m.status).font(.caption).foregroundStyle(Theme.muted)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 18)
+            }
             if !m.note.isEmpty {
                 Text(m.note).font(.caption).foregroundStyle(Theme.warn).padding(.horizontal)
             }
             Button { m.toggle() } label: {
                 HStack(spacing: 8) {
                     Image(systemName: m.running ? "stop.fill" : "captions.bubble.fill")
-                    Text(m.running ? "停止" : "開始字幕")
+                    Text(m.running ? "停止" : (m.status.isEmpty ? "開始字幕" : "準備緊…"))
                 }
                 .font(.headline)
                 .frame(maxWidth: .infinity).frame(height: 54)
