@@ -20,6 +20,11 @@ final class AppModel: ObservableObject {
     private let d = UserDefaults.standard
 
     init() {
+        // build 17: translation thinks harder by default
+        if !d.bool(forKey: "effortHigh17") {
+            if d.string(forKey: K.effort) != "low" { d.set("high", forKey: K.effort) }
+            d.set(true, forKey: "effortHigh17")
+        }
         if let data = d.data(forKey: K.log), let h = try? JSONDecoder().decode([Msg].self, from: data) { history = h }
         if let data = d.data(forKey: K.convos), let c = try? JSONDecoder().decode([Convo].self, from: data) { convos = c }
     }
@@ -141,7 +146,7 @@ final class AppModel: ObservableObject {
         let id = m.id
         Task {
             do {
-                let raw = try await Claude.stream(prompt, model: d.str(K.model, "claude-opus-5-5"), effort: d.str(K.effort, "medium")) { t in
+                let raw = try await Claude.stream(prompt, model: d.str(K.model, "claude-opus-5-5"), effort: d.str(K.effort, "high")) { t in
                     self.update(id) { $0.out = Claude.splitGuess(t).out }
                 }
                 let g = Claude.splitGuess(raw)

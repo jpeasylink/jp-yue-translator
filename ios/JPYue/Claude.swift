@@ -19,12 +19,12 @@ enum Claude {
         guard !key.isEmpty else { throw ClaudeError.noKey }
         var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         req.httpMethod = "POST"
-        req.timeoutInterval = 60
+        req.timeoutInterval = 120
         req.setValue("application/json", forHTTPHeaderField: "content-type")
         req.setValue(key, forHTTPHeaderField: "x-api-key")
         req.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
         let body: [String: Any] = [
-            "model": model, "max_tokens": 2000, "stream": true,
+            "model": model, "max_tokens": 16000, "stream": true,
             "output_config": ["effort": effort],
             "messages": [["role": "user", "content": prompt]],
         ]
@@ -86,7 +86,7 @@ enum Claude {
 
     static func buildPrompt(src: Lang, dst: Lang, text: String, history: [Msg]) -> String {
         let d = UserDefaults.standard
-        let ctx = history.filter { $0.done && !$0.out.isEmpty && !$0.failed }.suffix(10)
+        let ctx = history.filter { $0.done && !$0.out.isEmpty && !$0.failed }.suffix(40)
             .map { $0.srcLang.rawValue.uppercased() + ": " + $0.src + " => " + $0.out }.joined(separator: "\n")
         let task: String
         switch dst {
@@ -105,7 +105,10 @@ enum Claude {
         p += "The text came from phone speech recognition, so it may have wrong homophones, missing punctuation, or wrong characters; infer what the speaker meant. Keep names, numbers, prices and places exact.\n"
         if !topic.isEmpty { p += "Setting: \(topic)\n" }
         if !extra.isEmpty { p += "Background notes from the user (names, products, terms to use):\n\(extra)\n" }
-        if !ctx.isEmpty { p += "Recent conversation for context (earlier lines, already translated):\n<context>\n\(ctx)\n</context>\n" }
+        if !ctx.isEmpty {
+            p += "The conversation so far (earlier lines, already translated; for context only, do not translate them again):\n<context>\n\(ctx)\n</context>\n"
+            p += "Use it to understand the new speech: who \"he/she/it/that\" and dropped subjects or objects refer to (Japanese and Cantonese often leave them out), what was asked just before, names and items already mentioned, and the tone and politeness level the two people are using. Keep names and terms consistent with earlier lines.\n"
+        }
         if src != .yue {
             let ex = src == .ja ? "はい、ええ、うん、そうですね、なるほど、そうなんですね" : "yeah, uh-huh, okay, right, I see"
             p += "The listener sometimes answers in short \(src.english) backchannels such as \(ex) while the other person talks. If such a backchannel is mixed into the speech, leave it out of the translation.\n"

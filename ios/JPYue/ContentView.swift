@@ -419,7 +419,7 @@ struct SettingsView: View {
     @State private var apiKey = ""
     @AppStorage(K.airpods) private var airpods = false
     @AppStorage(K.model) private var modelId = "claude-opus-5-5"
-    @AppStorage(K.effort) private var effort = "medium"
+    @AppStorage(K.effort) private var effort = "high"
     @AppStorage(K.silence) private var silence = 3.0
     @AppStorage(K.rate) private var rate = 0.5
     @AppStorage(K.capSize) private var capSize = 13.0
@@ -443,6 +443,7 @@ struct SettingsView: View {
                         Text("Claude Haiku 5.5（最快最平）").tag("claude-haiku-5-5")
                     }
                     Picker("思考程度", selection: $effort) {
+                        Text("最準（深入思考）").tag("high")
                         Text("準確優先").tag("medium")
                         Text("速度優先").tag("low")
                     }
@@ -497,7 +498,7 @@ struct SettingsView: View {
                 Section {
                     TextEditor(text: $note).frame(minHeight: 90)
                 } header: { Text("補充資料（可以唔填）") } footer: { Text("品牌、產品名、店名、人名等，每次翻譯都會參考。") }
-                Section { Text("iOS 版 1.0 (16)").foregroundStyle(.secondary) }
+                Section { Text("iOS 版 1.0 (17)").foregroundStyle(.secondary) }
             }
             .navigationTitle("設定")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }

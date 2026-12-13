@@ -131,7 +131,7 @@ final class SubtitleModel: ObservableObject {
         let id = queue.removeFirst()
         guard let i = lines.firstIndex(where: { $0.id == id }) else { working = false; next(); return }
         let text = lines[i].src
-        let ctx = lines[..<i].suffix(4).map { $0.src }
+        let ctx = lines[..<i].suffix(12).map { $0.src }
         let prompt = Claude.subtitlePrompt(src: src, dst: dst, text: text, context: Array(ctx))
         Task {
             do {
