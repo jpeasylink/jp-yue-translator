@@ -124,13 +124,7 @@ final class SubtitleModel: ObservableObject {
                 if !new.isEmpty { self.heard = true; self.quickEnds = 0 }
                 // after a pause the recognizer often starts its text again from empty instead of adding on:
                 // then nothing of the new text has been sent yet
-                if self.used > 0 {
-                    let k = min(6, self.sentText.count)
-                    if new.count < self.used || !new.hasPrefix(String(self.sentText.prefix(k))) {
-                        self.used = 0
-                        self.sentText = ""
-                    }
-                }
+                if self.used > 0 { self.resync(new) }
                 self.full = new
                 self.partial = self.pending
                 self.armPause()
@@ -156,9 +150,51 @@ final class SubtitleModel: ObservableObject {
         }
     }
 
+    private static let skip = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+
     private var pending: String {
         guard full.count > used else { return "" }
-        return String(full.dropFirst(used)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let rest = String(full.dropFirst(used)).drop { c in c.unicodeScalars.allSatisfy { Self.skip.contains($0) } }
+        return String(rest).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// letters and digits only, so punctuation or spacing the recognizer adds or changes later doesn't matter
+    private static func norm(_ s: String) -> [Character] {
+        s.filter { c in c.unicodeScalars.allSatisfy { !skip.contains($0) } }.map { $0 }
+    }
+
+    /// The recognizer keeps rewriting what it already gave (punctuation, a word fixed, ぁ → あ).
+    /// Find where the part already sent ends in the new text, instead of trusting a character count,
+    /// so the same sentence is never sent twice.
+    private func resync(_ new: String) {
+        let sent = Self.norm(sentText)
+        let anchor = Array(sent.suffix(12))
+        let raw = Array(new)
+        // normalized position -> raw position
+        var map: [Int] = []
+        var nn: [Character] = []
+        for (i, c) in raw.enumerated() where c.unicodeScalars.allSatisfy({ !Self.skip.contains($0) }) { nn.append(c); map.append(i) }
+        if anchor.count >= 4, let end = Self.lastMatch(anchor, in: nn) ?? Self.lastMatch(Array(anchor.suffix(6)), in: nn) {
+            used = map[end - 1] + 1
+        } else if nn.count < sent.count / 2 {
+            // a fresh text after a pause: nothing of it was sent yet
+            used = 0
+            sentText = ""
+        } else {
+            // can't place it: skip ahead rather than repeat
+            used = min(max(used, 0), raw.count)
+        }
+    }
+
+    /// end index (exclusive) of the last place `a` appears in `b`
+    private static func lastMatch(_ a: [Character], in b: [Character]) -> Int? {
+        guard !a.isEmpty, b.count >= a.count else { return nil }
+        var i = b.count - a.count
+        while i >= 0 {
+            if Array(b[i..<(i + a.count)]) == a { return i + a.count }
+            i -= 1
+        }
+        return nil
     }
 
     private func armPause() {
@@ -181,11 +217,16 @@ final class SubtitleModel: ObservableObject {
         }
         // count what was used in the recognizer's own text, including leading spaces we trimmed
         let rest = String(full.dropFirst(used))
-        let lead = rest.count - rest.drop(while: { $0.isWhitespace }).count
+        let lead = rest.count - rest.drop(while: { c in c.unicodeScalars.allSatisfy { Self.skip.contains($0) } }).count
         used += lead + piece.count
         sentText = String(full.prefix(used))
         partial = pending
-        let line = SubLine(src: piece.trimmingCharacters(in: .whitespacesAndNewlines))
+        let src = piece.trimmingCharacters(in: Self.skip.subtracting(CharacterSet(charactersIn: "。？！?!.")))
+        // last guard: a piece already shown in the last few lines is not shown again
+        let recent = Self.norm(lines.suffix(4).map(\.src).joined())
+        let mine = Self.norm(src)
+        if mine.isEmpty || (mine.count >= 4 && Self.lastMatch(mine, in: recent) != nil) { return }
+        let line = SubLine(src: src)
         lines.append(line)
         if lines.count > 300 { lines.removeFirst(lines.count - 300) }
         queue.append(line.id)
