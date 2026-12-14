@@ -33,9 +33,33 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var showHistory = false
     @State private var showSubs = false
-    @State private var showPrep = ProcessInfo.processInfo.environment["PREP_STUB"] == "1"
+    /// 0 = translator, 1 = 會話準備; swipe left/right between them (build 22)
+    @State private var page = ProcessInfo.processInfo.environment["PREP_STUB"] == "1" ? 1 : 0
 
     var body: some View {
+        TabView(selection: $page) {
+            translator.tag(0)
+            PrepView(visible: page == 1, onClose: { withAnimation { page = 0 } }).tag(1)
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        // the pages stop at the safe area: fill above and below them like before (dark top, my half's colour at the bottom)
+        .background(VStack(spacing: 0) { Theme.bg; Theme.surface }.ignoresSafeArea())
+        .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(isPresented: $showHistory) { HistoryView() }
+        .fullScreenCover(isPresented: $showSubs) { SubtitleView() }
+        .onChange(of: page) { _, p in
+            // leaving a page stops its mic and any voice
+            model.stopMic()
+            if p == 1 { hideKeyboard() }
+        }
+        .onAppear { if APIKey.value.isEmpty && page == 0 { showSettings = true } }
+    }
+
+    private func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    private var translator: some View {
         VStack(spacing: 0) {
             HalfView(side: .jp)
                 .rotationEffect(.degrees(flat || model.topTyping ? 0 : 180))
@@ -43,11 +67,6 @@ struct ContentView: View {
             HalfView(side: .hk)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .sheet(isPresented: $showSettings) { SettingsView() }
-        .sheet(isPresented: $showHistory) { HistoryView() }
-        .fullScreenCover(isPresented: $showSubs) { SubtitleView() }
-        .sheet(isPresented: $showPrep) { PrepView() }
-        .onAppear { if APIKey.value.isEmpty && !showPrep { showSettings = true } }
     }
 
     private var controls: some View {
@@ -71,8 +90,6 @@ struct ContentView: View {
                     .foregroundStyle(.white)
                 }
                 Spacer(minLength: 0)
-                iconToggle("list.bullet.clipboard", on: false) { model.stopMic(); showPrep = true }
-                    .accessibilityLabel("會話準備")
                 iconToggle("clock.arrow.circlepath", on: false) { showHistory = true }
                 iconToggle("plus.bubble", on: false) { model.clear() }
                 iconToggle("gearshape", on: false) { showSettings = true }
@@ -84,6 +101,7 @@ struct ContentView: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(Theme.bg)
+        .overlay(alignment: .bottom) { PageDots(page: 0).offset(y: 1) }
     }
 
     private func iconToggle(_ icon: String, on: Bool, _ action: @escaping () -> Void) -> some View {
@@ -507,5 +525,19 @@ struct SettingsView: View {
             .navigationTitle("設定")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
         }
+    }
+}
+
+/// which page is showing: the translator, or 會話準備 (swipe left/right); tap a dot to go there
+struct PageDots: View {
+    let page: Int
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<2) { i in
+                Capsule().fill(i == page ? Color.white.opacity(0.85) : Color.white.opacity(0.25))
+                    .frame(width: i == page ? 14 : 6, height: 6)
+            }
+        }
+        .accessibilityLabel(page == 0 ? "第 1 頁：翻譯。向左掃去會話準備" : "第 2 頁：會話準備。向右掃返去翻譯")
     }
 }

@@ -203,7 +203,9 @@ final class PrepMic: ObservableObject {
 
 struct PrepView: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    /// this page is on screen (it stays alive while swiped away)
+    var visible = true
+    var onClose: () -> Void = {}
     @StateObject private var mic = PrepMic()
     @State private var q = ""
     @State private var busy = false
@@ -283,7 +285,13 @@ struct PrepView: View {
             .navigationTitle("📝 會話準備")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("返去翻譯") { close() } }
+                ToolbarItem(placement: .topBarLeading) { Button("‹ 翻譯") { close() } }
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 3) {
+                        Text("📝 會話準備").font(.headline)
+                        PageDots(page: 1)
+                    }
+                }
             }
             .alert("刪除「\(confirmDelete?.q ?? "")」？", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
                 Button("刪除", role: .destructive) {
@@ -294,6 +302,7 @@ struct PrepView: View {
             }
         }
         .onDisappear { mic.stop(model) }
+        .onChange(of: visible) { _, v in if !v { mic.stop(model) } }
         .onAppear {
             #if DEBUG
             if ProcessInfo.processInfo.environment["PREP_STUB"] == "1", cur == nil {
@@ -304,7 +313,7 @@ struct PrepView: View {
         }
     }
 
-    private func close() { mic.stop(model); dismiss() }
+    private func close() { mic.stop(model); onClose() }
 
     private func go() async {
         let text = q.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -379,8 +388,8 @@ struct PrepView: View {
             }
             RubyText(text: l.ja, rb: l.readings, size: 21, color: .white)
             if !l.yue.isEmpty { Text(l.yue).font(.subheadline).foregroundStyle(Theme.muted) }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
+            // wraps onto a second line instead of scrolling sideways, so a swipe always turns the page
+            Flow(spacing: 6) {
                     small("▶️ 聽") { model.speaker.speak(l.ja, side: .jp, lang: .ja) }
                     small("🐢 慢讀") { model.speaker.speak(l.ja, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
                     if practice {
@@ -395,7 +404,6 @@ struct PrepView: View {
                         }
                     }
                     if use { small("拎去用") { model.usePrepared(l); close() } }
-                }
             }
             if mic.on == key, !mic.live.isEmpty {
                 Text("聽到：\(mic.live)").font(.footnote).foregroundStyle(.yellow)
@@ -414,6 +422,30 @@ struct PrepView: View {
                 .background(on ? Color.yellow.opacity(0.85) : Color.white.opacity(0.08), in: Capsule())
                 .overlay(Capsule().stroke(Color.white.opacity(0.25)))
                 .foregroundStyle(on ? .black : .white)
+        }
+    }
+}
+
+/// lays buttons out in rows, wrapping to the next row when one is full
+struct Flow: Layout {
+    var spacing: CGFloat = 6
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, maxX: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0 && x + s.width > w { x = 0; y += row + spacing; row = 0 }
+            x += s.width + spacing; row = max(row, s.height); maxX = max(maxX, x - spacing)
+        }
+        return CGSize(width: proposal.width ?? maxX, height: y + row)
+    }
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = b.minX, y = b.minY, row: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > b.minX && x + s.width > b.maxX { x = b.minX; y += row + spacing; row = 0 }
+            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+            x += s.width + spacing; row = max(row, s.height)
         }
     }
 }
