@@ -33,6 +33,7 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var showHistory = false
     @State private var showSubs = false
+    @State private var showPrep = ProcessInfo.processInfo.environment["PREP_STUB"] == "1"
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,7 +46,8 @@ struct ContentView: View {
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showHistory) { HistoryView() }
         .fullScreenCover(isPresented: $showSubs) { SubtitleView() }
-        .onAppear { if APIKey.value.isEmpty { showSettings = true } }
+        .sheet(isPresented: $showPrep) { PrepView() }
+        .onAppear { if APIKey.value.isEmpty && !showPrep { showSettings = true } }
     }
 
     private var controls: some View {
@@ -69,6 +71,8 @@ struct ContentView: View {
                     .foregroundStyle(.white)
                 }
                 Spacer(minLength: 0)
+                iconToggle("list.bullet.clipboard", on: false) { model.stopMic(); showPrep = true }
+                    .accessibilityLabel("會話準備")
                 iconToggle("clock.arrow.circlepath", on: false) { showHistory = true }
                 iconToggle("plus.bubble", on: false) { model.clear() }
                 iconToggle("gearshape", on: false) { showSettings = true }

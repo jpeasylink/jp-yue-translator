@@ -1,0 +1,419 @@
+import SwiftUI
+
+// MARK: 會話準備 — plan a question in Japanese, the likely answers, and practise saying it (build 21)
+
+struct PrepLine: Codable, Equatable, Hashable {
+    var style: String? = nil
+    var ja: String = ""
+    var readings: [[String]]? = nil
+    var yue: String = ""
+}
+
+struct PrepReply: Codable, Equatable, Hashable {
+    var ja: String = ""
+    var readings: [[String]]? = nil
+    var yue: String = ""
+    var next: PrepLine? = nil
+    var line: PrepLine { PrepLine(ja: ja, readings: readings, yue: yue) }
+}
+
+struct PrepVocab: Codable, Equatable, Hashable {
+    var ja: String = ""
+    var reading: String? = nil
+    var yue: String = ""
+    var line: PrepLine { PrepLine(ja: ja, readings: reading.map { [[ja, $0]] }, yue: yue) }
+}
+
+struct PrepData: Codable, Equatable {
+    var ask: [PrepLine] = []
+    var replies: [PrepReply]? = nil
+    var vocab: [PrepVocab]? = nil
+}
+
+struct PrepItem: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var q: String
+    var topic: String
+    var date = Date()
+    var data: PrepData
+}
+
+enum Prep {
+    static let savedKey = "prepSaved"
+
+    static func load() -> [PrepItem] {
+        guard let d = UserDefaults.standard.data(forKey: savedKey) else { return [] }
+        return (try? JSONDecoder().decode([PrepItem].self, from: d)) ?? []
+    }
+
+    static func store(_ items: [PrepItem]) {
+        if let d = try? JSONEncoder().encode(Array(items.prefix(80))) { UserDefaults.standard.set(d, forKey: savedKey) }
+    }
+
+    static var topicLabel: String {
+        let d = UserDefaults.standard
+        let tv = d.str(K.topic, "general")
+        if tv == "custom" {
+            let c = d.str(K.custom, "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return c.isEmpty ? "一般" : c
+        }
+        return (Topics.list.first { $0.id == tv }?.label ?? "一般").replacingOccurrences(of: "主題：", with: "")
+    }
+
+    static func prompt(_ q: String) -> String {
+        let d = UserDefaults.standard
+        let tv = d.str(K.topic, "general")
+        let custom = d.str(K.custom, "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let topic = tv == "custom" ? (custom.isEmpty ? "" : "The conversation is about: \(custom).") : (Topics.text[tv] ?? "")
+        let extra = d.str(K.note, "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var p = "A Hong Kong Cantonese speaker is about to talk to a Japanese person and wants to prepare. Here is what they want to ask or say, in Cantonese:\n<q>\n\(q)\n</q>\n"
+        if !topic.isEmpty { p += "Setting: \(topic)\n" }
+        if !extra.isEmpty { p += "Background notes from the user (names, products, terms):\n\(extra)\n" }
+        p += """
+
+        Write natural spoken Japanese that a learner can say aloud. All Cantonese text must be colloquial Hong Kong Cantonese in Traditional Chinese (係、唔、咗、嘅、喺、佢), not Mandarin or Standard Written Chinese.
+        For every Japanese line give "readings": every word that contains kanji, in order, as [word exactly as written, reading in hiragana], e.g. [["在庫","ざいこ"],["聞きます","ききます"]].
+        Reply with ONLY a JSON object, no other text:
+        {
+         "ask": [ 2 or 3 ways to ask it, from most polite to simplest: {"style": "禮貌" | "普通" | "最簡單", "ja": "...", "readings": [...], "yue": "Cantonese meaning"} ],
+         "replies": [ 4 to 6 likely answers the Japanese person may give, covering yes / no / it depends / a question back: {"ja": "...", "readings": [...], "yue": "Cantonese meaning", "next": {"ja": "what the Cantonese speaker can say next", "readings": [...], "yue": "Cantonese meaning"}} ],
+         "vocab": [ up to 8 key words: {"ja": "...", "reading": "hiragana", "yue": "Cantonese meaning"} ]
+        }
+        """
+        return p
+    }
+
+    static func parse(_ raw: String) throws -> PrepData {
+        guard let a = raw.firstIndex(of: "{"), let b = raw.lastIndex(of: "}"),
+              let data = try? JSONDecoder().decode(PrepData.self, from: Data(raw[a...b].utf8)), !data.ask.isEmpty
+        else { throw ClaudeError.http("AI 回覆格式唔啱，再試一次") }
+        return data
+    }
+
+    // how close what was said is to the target: compare without punctuation, and also against the kana reading
+    static func norm(_ s: String) -> [Character] {
+        let h = s.precomposedStringWithCompatibilityMapping.applyingTransform(.hiraganaToKatakana, reverse: true) ?? s
+        let drop = Set(" 　、。，,.！!？?「」『』（）()・…ー〜~\n")
+        return h.filter { !drop.contains($0) }.map { $0 }
+    }
+
+    static func lev(_ a: [Character], _ b: [Character]) -> Int {
+        if a.isEmpty { return b.count }
+        if b.isEmpty { return a.count }
+        var prev = Array(0...b.count)
+        for i in 1...a.count {
+            var cur = [i] + Array(repeating: 0, count: b.count)
+            for j in 1...b.count {
+                cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+            }
+            prev = cur
+        }
+        return prev[b.count]
+    }
+
+    static func similarity(said: String, ja: String, readings: [[String]]?) -> Double {
+        let s = norm(said)
+        guard !s.isEmpty else { return 0 }
+        var kana = ja
+        for p in readings ?? [] where p.count == 2 && !p[0].isEmpty {
+            if let r = kana.range(of: p[0]) { kana.replaceSubrange(r, with: p[1]) }
+        }
+        return [ja, kana].map { t -> Double in
+            let n = norm(t)
+            return n.isEmpty ? 0 : 1 - Double(lev(s, n)) / Double(max(s.count, n.count))
+        }.max() ?? 0
+    }
+
+    #if DEBUG
+    /// for testing in the simulator without the API: launch with PREP_STUB=1
+    static let stub = """
+    {"ask":[{"style":"禮貌","ja":"この商品の他の色はありますか？","readings":[["商品","しょうひん"],["他","ほか"],["色","いろ"]],"yue":"呢件貨有冇其他顏色？"},{"style":"最簡單","ja":"他の色ある？","readings":[["他","ほか"],["色","いろ"]],"yue":"有冇其他色？"}],
+    "replies":[{"ja":"はい、ございます。","readings":[],"yue":"有呀。","next":{"ja":"見せてください。","readings":[["見せて","みせて"]],"yue":"俾我睇下。"}},{"ja":"申し訳ございません、在庫切れです。","readings":[["申し訳","もうしわけ"],["在庫切れ","ざいこぎれ"]],"yue":"唔好意思，冇貨。","next":{"ja":"取り寄せできますか？","readings":[["取り寄せ","とりよせ"]],"yue":"可唔可以調貨？"}}],
+    "vocab":[{"ja":"在庫","reading":"ざいこ","yue":"存貨"}]}
+    """
+    #endif
+}
+
+extension AppModel {
+    /// "拎去用": put a prepared line into the conversation as if I had said it, and read the Japanese out
+    func usePrepared(_ line: PrepLine) {
+        stopMic()
+        var m = Msg(from: .hk, src: line.yue.isEmpty ? line.ja : line.yue)
+        m.lang = .yue
+        m.to = .ja
+        m.out = line.ja
+        m.rb = line.readings
+        m.done = true
+        history.append(m)
+        save()
+        speaker.speak(line.ja, side: .jp, lang: .ja)
+    }
+}
+
+/// one recording with the app's recognizer, for the prep screen; stops by itself after a short pause
+@MainActor
+final class PrepMic: ObservableObject {
+    @Published var on: String?          // which button is recording
+    @Published var live = ""
+    private var pause: Task<Void, Never>?
+    private var finish: ((String) -> Void)?
+    private var asked = false
+
+    func toggle(_ tag: String, locale: String, model: AppModel, done: @escaping (String) -> Void) {
+        if on != nil { stop(model); return }
+        Task {
+            if !asked {
+                if let err = await SpeechInput.askPermission() { live = err; return }
+                asked = true
+            }
+            model.stopMic()
+            live = ""
+            finish = done
+            do {
+                try model.speech.start(locale: locale, onText: { [weak self] t in
+                    guard let self, self.on == tag else { return }
+                    self.live = t
+                    self.pause?.cancel()
+                    self.pause = Task { [weak self] in
+                        try? await Task.sleep(nanoseconds: 1_800_000_000)
+                        guard !Task.isCancelled else { return }
+                        self?.stop(model)
+                    }
+                }, onEnd: { [weak self] _ in
+                    guard let self, self.on == tag else { return }
+                    self.stop(model)
+                })
+                on = tag
+            } catch {
+                live = "開唔到咪：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    func stop(_ model: AppModel) {
+        guard on != nil else { return }
+        pause?.cancel()
+        let t = model.speech.stop()
+        on = nil
+        let f = finish
+        finish = nil
+        f?(t.isEmpty ? live.trimmingCharacters(in: .whitespacesAndNewlines) : t)
+    }
+}
+
+struct PrepView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var mic = PrepMic()
+    @State private var q = ""
+    @State private var busy = false
+    @State private var msg = ""
+    @State private var cur: PrepItem?
+    @State private var saved: [PrepItem] = Prep.load()
+    @State private var feedback: [String: String] = [:]
+    @State private var confirmDelete: PrepItem?
+    private let accent = Theme.accent(.hk)
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("主題：\(Prep.topicLabel)（喺翻譯頁上面揀）" + (UserDefaults.standard.str(K.note, "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : "　＋補充資料"))
+                            .font(.caption).foregroundStyle(Theme.muted)
+                        TextField("你想問日本人乜嘢？例如：呢款有冇其他顏色？可唔可以留貨？", text: $q, axis: .vertical)
+                            .lineLimit(2...5)
+                            .padding(12)
+                            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+                        HStack(spacing: 8) {
+                            Button {
+                                mic.toggle("q", locale: "zh-HK", model: model) { t in
+                                    if t.isEmpty { msg = "聽唔到，再試一次或者打字。" } else { q = t; msg = "" }
+                                }
+                            } label: {
+                                Label(mic.on == "q" ? "講完撳我" : "講廣東話", systemImage: mic.on == "q" ? "stop.fill" : "mic.fill")
+                                    .padding(.horizontal, 14).frame(height: 44)
+                                    .background(mic.on == "q" ? Color.yellow.opacity(0.85) : Theme.card, in: Capsule())
+                                    .foregroundStyle(mic.on == "q" ? .black : .white)
+                            }
+                            Button { Task { await go() } } label: {
+                                Text(busy ? "準備緊…（大約 10–30 秒）" : "準備日文講法")
+                                    .font(.body.weight(.semibold))
+                                    .frame(maxWidth: .infinity).frame(height: 44)
+                                    .background(accent, in: Capsule())
+                                    .foregroundStyle(.white)
+                            }
+                            .disabled(busy)
+                        }
+                        if mic.on == "q", !mic.live.isEmpty { Text(mic.live).font(.subheadline).foregroundStyle(.yellow) }
+                        if !msg.isEmpty { Text(msg).font(.footnote).foregroundStyle(Theme.warn) }
+
+                        if let c = cur { result(c).id("result") }
+
+                        Text("⭐ 已儲存（冇網都睇得）").font(.headline).padding(.top, 8)
+                        if saved.isEmpty {
+                            Text("未有。準備好之後撳「☆ 儲存」。").font(.footnote).foregroundStyle(Theme.muted)
+                        }
+                        ForEach(saved) { it in
+                            HStack {
+                                Button {
+                                    cur = it; q = it.q; feedback = [:]
+                                    withAnimation { proxy.scrollTo("result", anchor: .top) }
+                                } label: {
+                                    Text("\(it.q)（\(it.topic)）").lineLimit(1)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 12).frame(height: 42)
+                                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+                                        .foregroundStyle(.white)
+                                }
+                                Button { confirmDelete = it } label: {
+                                    Image(systemName: "trash").frame(width: 42, height: 42)
+                                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+                                        .foregroundStyle(Theme.muted)
+                                }
+                                .accessibilityLabel("刪除")
+                            }
+                        }
+                    }
+                    .padding(16)
+                }
+                .onChange(of: cur?.id) { _, _ in withAnimation { proxy.scrollTo("result", anchor: .top) } }
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationTitle("📝 會話準備")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("返去翻譯") { close() } }
+            }
+            .alert("刪除「\(confirmDelete?.q ?? "")」？", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
+                Button("刪除", role: .destructive) {
+                    if let it = confirmDelete { saved.removeAll { $0.id == it.id }; Prep.store(saved) }
+                    confirmDelete = nil
+                }
+                Button("取消", role: .cancel) { confirmDelete = nil }
+            }
+        }
+        .onDisappear { mic.stop(model) }
+        .onAppear {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["PREP_STUB"] == "1", cur == nil {
+                q = "呢款有冇其他顏色？"
+                Task { await go() }
+            }
+            #endif
+        }
+    }
+
+    private func close() { mic.stop(model); dismiss() }
+
+    private func go() async {
+        let text = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { msg = "請先打或者講你想問乜。"; return }
+        guard !busy else { return }
+        busy = true; msg = ""
+        defer { busy = false }
+        do {
+            let raw: String
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["PREP_STUB"] == "1" { raw = Prep.stub } else {
+                raw = try await Claude.stream(Prep.prompt(text), model: UserDefaults.standard.str(K.model, "claude-opus-5-5"), effort: "medium", onText: { _ in })
+            }
+            #else
+            raw = try await Claude.stream(Prep.prompt(text), model: UserDefaults.standard.str(K.model, "claude-opus-5-5"), effort: "medium", onText: { _ in })
+            #endif
+            cur = PrepItem(q: text, topic: Prep.topicLabel, data: try Prep.parse(raw))
+            feedback = [:]
+        } catch {
+            msg = "準備唔到：\(error.localizedDescription)"
+        }
+    }
+
+    @ViewBuilder private func result(_ c: PrepItem) -> some View {
+        let isSaved = saved.contains { $0.id == c.id }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("「\(c.q)」— \(c.topic)").font(.footnote).foregroundStyle(Theme.muted)
+                Spacer()
+                Button(isSaved ? "⭐ 已儲存" : "☆ 儲存") {
+                    guard !isSaved else { return }
+                    saved.insert(c, at: 0); Prep.store(saved)
+                }
+                .buttonStyle(.bordered)
+            }
+            Text("🗣 你可以咁問").font(.headline)
+            ForEach(Array(c.data.ask.enumerated()), id: \.offset) { i, a in
+                card(a, key: "a\(i)", tag: a.style, practice: true)
+            }
+            if let rs = c.data.replies, !rs.isEmpty {
+                Text("👂 對方可能咁答").font(.headline).padding(.top, 6)
+                ForEach(Array(rs.enumerated()), id: \.offset) { i, r in
+                    VStack(alignment: .leading, spacing: 6) {
+                        card(r.line, key: "r\(i)", tag: nil, practice: false, plain: true)
+                        if let n = r.next, !n.ja.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("你可以接住講：").font(.caption).foregroundStyle(Theme.muted)
+                                card(n, key: "n\(i)", tag: nil, practice: true, plain: true)
+                            }
+                            .padding(.leading, 10)
+                            .overlay(alignment: .leading) { Rectangle().fill(accent).frame(width: 3) }
+                        }
+                    }
+                    .padding(12)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
+            if let vs = c.data.vocab, !vs.isEmpty {
+                Text("📚 重要生字").font(.headline).padding(.top, 6)
+                ForEach(Array(vs.enumerated()), id: \.offset) { i, v in
+                    card(v.line, key: "v\(i)", tag: nil, practice: false, use: false)
+                }
+            }
+        }
+    }
+
+    private func card(_ l: PrepLine, key: String, tag: String?, practice: Bool, plain: Bool = false, use: Bool = true) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let tag, !tag.isEmpty {
+                Text(tag).font(.caption2.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Theme.accent(.jp).opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
+            }
+            RubyText(text: l.ja, rb: l.readings, size: 21, color: .white)
+            if !l.yue.isEmpty { Text(l.yue).font(.subheadline).foregroundStyle(Theme.muted) }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    small("▶️ 聽") { model.speaker.speak(l.ja, side: .jp, lang: .ja) }
+                    small("🐢 慢讀") { model.speaker.speak(l.ja, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
+                    if practice {
+                        small(mic.on == key ? "■ 講完撳我" : "🎤 跟住講", on: mic.on == key) {
+                            feedback[key] = "聽緊…（用日文講）"
+                            mic.toggle(key, locale: "ja-JP", model: model) { said in
+                                guard !said.isEmpty else { feedback[key] = "聽唔到，再試一次。"; return }
+                                let p = Int((Prep.similarity(said: said, ja: l.ja, readings: l.readings) * 100).rounded())
+                                let verdict = p >= 85 ? "👍 好準！" : p >= 60 ? "🙂 唔錯，差少少，聽多次再試。" : "💪 未夠準，撳「🐢 慢讀」聽多次再試。"
+                                feedback[key] = "\(verdict)（\(p)%）聽到：\(said)"
+                            }
+                        }
+                    }
+                    if use { small("拎去用") { model.usePrepared(l); close() } }
+                }
+            }
+            if mic.on == key, !mic.live.isEmpty {
+                Text("聽到：\(mic.live)").font(.footnote).foregroundStyle(.yellow)
+            } else if let f = feedback[key] {
+                Text(f).font(.footnote).foregroundStyle(.white)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(plain ? 0 : 12)
+        .background(plain ? Color.clear : Theme.card, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func small(_ t: String, on: Bool = false, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(t).font(.footnote).padding(.horizontal, 10).frame(height: 34)
+                .background(on ? Color.yellow.opacity(0.85) : Color.white.opacity(0.08), in: Capsule())
+                .overlay(Capsule().stroke(Color.white.opacity(0.25)))
+                .foregroundStyle(on ? .black : .white)
+        }
+    }
+}

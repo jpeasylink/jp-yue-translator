@@ -212,7 +212,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
     /// side: who it is read to (decides the speaker in AirPods mode); lang: its language (default: that side's)
     /// then: called when it has finished speaking (not when it is stopped)
-    func speak(_ text: String, side: Side, lang: Lang? = nil, then: (() -> Void)? = nil) {
+    func speak(_ text: String, side: Side, lang: Lang? = nil, rate: Float? = nil, then: (() -> Void)? = nil) {
         guard !text.isEmpty else { then?(); return }
         try? AudioRoute.configure(speakFor: side)
         done = nil
@@ -220,7 +220,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         done = then
         let u = AVSpeechUtterance(string: text)
         u.voice = voice(for: lang ?? side.lang)
-        u.rate = Float(UserDefaults.standard.num(K.rate, Double(AVSpeechUtteranceDefaultSpeechRate)))
+        u.rate = rate ?? Float(UserDefaults.standard.num(K.rate, Double(AVSpeechUtteranceDefaultSpeechRate)))
         synth.speak(u)
     }
 
