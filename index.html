@@ -63,6 +63,26 @@ dialog input,dialog select{width:100%;font:inherit;font-size:16px;height:46px;bo
 dialog button{background:#1d2b6b;color:#fff;width:100%}
 dialog small{display:block;color:#555;margin-bottom:12px}
 .seam select{font:inherit;font-size:14px;height:38px;border-radius:19px;border:1px solid currentColor;background:transparent;color:inherit;padding:0 10px}
+.prep{position:fixed;inset:0;z-index:5;background:var(--seam);color:var(--seamInk);overflow-y:auto;-webkit-overflow-scrolling:touch;padding:max(12px,env(safe-area-inset-top)) max(4vw,14px) max(24px,env(safe-area-inset-bottom))}
+.prep[hidden]{display:none}
+.prep h2{margin:0;font-size:20px}
+.prep h3{margin:18px 0 6px;font-size:16px}
+.prep .top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.prep .top button,.prep .row button,.prep .card button{background:transparent;border:1px solid currentColor;height:40px;border-radius:20px;font-size:14px;min-width:40px;padding:0 10px}
+.prep textarea{width:100%;font:inherit;font-size:17px;min-height:70px;border:1px solid #bbb;border-radius:12px;padding:8px 10px;background:#fff;color:#111}
+.prep .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.prep .row .go{background:var(--hk);color:#fff;border:0;flex:1}
+.prep .mini{font-size:13px;opacity:.75}
+.prep .card{background:rgba(127,127,127,.12);border-radius:12px;padding:10px 12px;margin:8px 0}
+.prep .card .ja{color:inherit;font-size:20px;line-height:2.1}
+.prep .card .ja rt{color:#c8321f;font-size:.55em}
+.prep .card .yue{font-size:15px;opacity:.85}
+.prep .card .tag{display:inline-block;font-size:12px;border-radius:8px;padding:0 6px;background:var(--jp);color:#fff;margin-bottom:2px}
+.prep .card .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.prep .card .next{border-left:3px solid var(--hk);padding-left:8px;margin-top:8px}
+.prep .fb{font-size:14px;margin-top:6px}
+.prep button.on{background:#ffe14d;color:#111}
+.prep .saved .open{flex:1;text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 dialog textarea{width:100%;font:inherit;font-size:16px;min-height:84px;border:1px solid #bbb;border-radius:10px;padding:8px 10px;margin:6px 0 4px;background:#fff;color:#111}
 </style>
 </head>
@@ -97,6 +117,7 @@ dialog textarea{width:100%;font:inherit;font-size:16px;min-height:84px;border:1p
     </select>
     <input id="topicIn" hidden placeholder="例如：買車 / 醫療" enterkeyhint="done" style="font:inherit;font-size:16px;height:38px;border-radius:19px;border:1px solid currentColor;background:transparent;color:inherit;padding:0 12px;width:12em">
     <button type="button" id="setBtn">設定</button>
+    <button type="button" id="prepBtn">📝 會話準備</button>
     <div class="note" id="diag" hidden></div>
     <div class="note" id="note">撳咪講，講完停 3 秒或者撳 ■ 就會翻譯；撳「✕ 取消」就唔翻譯。</div>
   </div>
@@ -114,9 +135,23 @@ dialog textarea{width:100%;font:inherit;font-size:16px;min-height:84px;border:1p
   </section>
 </div>
 
+<div class="prep" id="prep" hidden lang="zh-HK">
+  <div class="top"><h2>📝 會話準備</h2><button type="button" id="prepClose">✕ 返去翻譯</button></div>
+  <div class="mini" id="prepTopic"></div>
+  <textarea id="prepIn" placeholder="你想問日本人乜嘢？例如：呢款有冇其他顏色？可唔可以留貨？"></textarea>
+  <div class="row">
+    <button type="button" id="prepMic">🎤 講廣東話</button>
+    <button type="button" class="go" id="prepGo">準備日文講法</button>
+  </div>
+  <div class="mini" id="prepLive"></div>
+  <div id="prepOut"></div>
+  <h3>⭐ 已儲存（冇網都睇得）</h3>
+  <div id="prepSaved"></div>
+</div>
+
 <dialog id="dlg">
   <form method="dialog" id="setForm">
-    <h2>設定 <small style="display:inline;font-size:12px;color:#888">版本 v29</small></h2>
+    <h2>設定 <small style="display:inline;font-size:12px;color:#888">版本 v30</small></h2>
     <label for="key">Anthropic API key</label>
     <input id="key" type="password" placeholder="sk-ant-..." autocomplete="off">
     <small>只會存喺呢部手機嘅瀏覽器入面，直接傳去 Anthropic。喺 platform.claude.com 開 key。</small>
@@ -486,7 +521,7 @@ function pickVoice(side) {
   const nice = side === 'jp' ? /kyoko|otoya|hattori|o-ren/i : /sin-?ji|sinji|aasing|善怡/i;
   return pool.find(v => nice.test(v.name) && v.localService) || pool.find(v => v.default) || pool.find(v => v.localService) || pool[0];
 }
-function speak(text, side) {
+function speak(text, side, rate = 1) {
   if (!window.speechSynthesis || !text) return;
   session('playback');
   speechSynthesis.cancel();
@@ -494,7 +529,7 @@ function speak(text, side) {
   const v = pickVoice(side);
   u.lang = v ? v.lang : SIDES[side].lang;
   if (v) u.voice = v;
-  u.volume = 1; u.rate = 1;
+  u.volume = 1; u.rate = rate;
   u.onerror = e => { if (e.error !== 'interrupted' && e.error !== 'canceled') note('讀唔到出嚟：' + e.error); };
   // iPhone drops an utterance queued right after cancel(), so wait a moment
   // if the chosen voice never starts, retry once with only the language set
@@ -505,7 +540,7 @@ function speak(text, side) {
   if (v) setTimeout(() => {
     if (started || speechSynthesis.speaking) return;
     speechSynthesis.cancel();
-    const u2 = new SpeechSynthesisUtterance(text); u2.lang = SIDES[side].lang; u2.volume = 1; u2.onerror = u.onerror; u2.onend = u.onend;
+    const u2 = new SpeechSynthesisUtterance(text); u2.lang = SIDES[side].lang; u2.volume = 1; u2.rate = rate; u2.onerror = u.onerror; u2.onend = u.onend;
     setTimeout(() => speechSynthesis.speak(u2), 150);
   }, 2000);
 }
@@ -809,6 +844,184 @@ $('clear').onclick = () => { history = []; save(); render(); };
 diag('mic', '');
 $('flat').onchange = e => { $('app').classList.toggle('flat', e.target.checked); store.set('jphk-flat', e.target.checked ? '1' : ''); };
 if (store.get('jphk-flat', '')) { $('flat').checked = true; $('app').classList.add('flat'); }
+// --- v30: 會話準備 — plan a question in Japanese, the likely answers, and practise saying it ---
+let prepCur = null, prepBusy = false, prepRec = null, prepRecGen = 0;
+let prepSaved = []; try { prepSaved = JSON.parse(store.get('jphk-prep', '[]')); } catch (e) {}
+const prepStore = () => store.set('jphk-prep', JSON.stringify(prepSaved.slice(0, 80)));
+const topicLabel = () => { const o = $('topic').selectedOptions[0]; return o ? o.textContent.replace(/^主題：/, '') : '一般'; };
+function openPrep() {
+  if (active) cancelRec(active);
+  $('prepTopic').textContent = '主題：' + topicLabel() + '（喺翻譯頁中間揀）' + (store.get('jphk-note', '').trim() ? '　＋補充資料' : '');
+  $('prep').hidden = false; renderSaved();
+}
+function closePrep() { prepStopRec(); $('prep').hidden = true; }
+// one recording with its own recognizer; resolves with what was heard
+function prepListen(lang, onLive) {
+  return new Promise(resolve => {
+    if (!SR) { resolve(null); return; }
+    if (active) cancelRec(active);
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    prepStopRec();
+    const gen = ++prepRecGen;
+    const r = prepRec = (store.get('jphk-micmode', 'frame') === 'frame' ? new FrameSR() : new SR());
+    r.lang = lang; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+    let text = '', t = null, done = false;
+    const end = () => { if (done) return; done = true; clearTimeout(t); clearTimeout(nothing); if (prepRec === r) prepRec = null; try { r.abort(); } catch (e) {} resolve(text.trim()); };
+    r.onresult = e => { if (gen !== prepRecGen) return; let s = ''; for (let i = 0; i < e.results.length; i++) s += e.results[i][0].transcript; text = s; onLive(s); clearTimeout(t); t = setTimeout(end, 1800); clearTimeout(nothing); };
+    r.onerror = e => { dlog('prep SR error ' + e.error); if (e.error === 'not-allowed' || e.error === 'service-not-allowed') note('冇咪權限'); };
+    r.onend = end;
+    r.stopNow = end;
+    const nothing = setTimeout(end, 8000);
+    session('auto');
+    try { r.start(); } catch (e) { end(); }
+  });
+}
+function prepStopRec() { if (prepRec && prepRec.stopNow) prepRec.stopNow(); prepRec = null; }
+$('prepMic').onclick = async () => {
+  if (prepRec) { prepStopRec(); return; }
+  unlockAudio();
+  $('prepMic').textContent = '■ 講完撳我'; $('prepMic').classList.add('on'); $('prepLive').textContent = '聽緊…';
+  const t = await prepListen('zh-HK', s => { $('prepLive').textContent = s; });
+  $('prepMic').textContent = '🎤 講廣東話'; $('prepMic').classList.remove('on');
+  if (t === null) { $('prepLive').textContent = '呢個瀏覽器冇語音識別，請打字。'; return; }
+  $('prepLive').textContent = t ? '' : '聽唔到，再試一次或者打字。';
+  if (t) $('prepIn').value = t;
+};
+function prepPrompt(q) {
+  const tv = $('topic').value;
+  const topic = tv.startsWith('c:') ? 'The conversation is about: ' + tv.slice(2) + '.' : (TOPICS[tv] || '');
+  const extra = store.get('jphk-note', '').trim();
+  return `A Hong Kong Cantonese speaker is about to talk to a Japanese person and wants to prepare. Here is what they want to ask or say, in Cantonese:
+<q>
+${q}
+</q>
+${topic ? 'Setting: ' + topic + '\n' : ''}${extra ? 'Background notes from the user (names, products, terms):\n' + extra + '\n' : ''}
+Write natural spoken Japanese that a learner can say aloud. All Cantonese text must be colloquial Hong Kong Cantonese in Traditional Chinese (係、唔、咗、嘅、喺、佢), not Mandarin or Standard Written Chinese.
+For every Japanese line give "readings": every word that contains kanji, in order, as [word exactly as written, reading in hiragana], e.g. [["在庫","ざいこ"],["聞きます","ききます"]].
+Reply with ONLY a JSON object, no other text:
+{
+ "ask": [ 2 or 3 ways to ask it, from most polite to simplest: {"style": "禮貌" | "普通" | "最簡單", "ja": "...", "readings": [...], "yue": "Cantonese meaning"} ],
+ "replies": [ 4 to 6 likely answers the Japanese person may give, covering yes / no / it depends / a question back: {"ja": "...", "readings": [...], "yue": "Cantonese meaning", "next": {"ja": "what the Cantonese speaker can say next", "readings": [...], "yue": "Cantonese meaning"}} ],
+ "vocab": [ up to 8 key words: {"ja": "...", "reading": "hiragana", "yue": "Cantonese meaning"} ]
+}`;
+}
+$('prepGo').onclick = async () => {
+  const q = $('prepIn').value.trim();
+  if (!q) { $('prepLive').textContent = '請先打或者講你想問乜。'; return; }
+  if (prepBusy) return;
+  prepBusy = true; $('prepGo').textContent = '準備緊…（大約 10–30 秒）'; $('prepLive').textContent = '';
+  try {
+    const raw = await callClaude(prepPrompt(q), () => {}, {effort: 'medium'});
+    const j = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+    if (!Array.isArray(j.ask) || !j.ask.length) throw new Error('AI 回覆格式唔啱，再試一次');
+    prepCur = {id: Date.now(), q, topic: topicLabel(), data: j, saved: false};
+    renderPrep();
+  } catch (e) { $('prepLive').textContent = '準備唔到：' + (e.message || e); }
+  prepBusy = false; $('prepGo').textContent = '準備日文講法';
+};
+const btn = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = fn; return b; };
+const div = (cls, txt) => { const d = document.createElement('div'); if (cls) d.className = cls; if (txt != null) d.textContent = txt; return d; };
+// how close what was said is to the target: compare without punctuation, and also against the kana reading
+const kanaOf = (ja, rb) => { let s = ja; for (const p of (Array.isArray(rb) ? rb : [])) if (Array.isArray(p) && typeof p[0] === 'string' && typeof p[1] === 'string' && p[0]) s = s.replace(p[0], p[1]); return s; };
+const normJa = s => toHira((s || '').normalize('NFKC')).replace(/[\s、。，,.！!？?「」『』（）()・…ー〜~]/g, '');
+function lev(a, b) {
+  a = [...a]; b = [...b];
+  let prev = Array.from({length: b.length + 1}, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+function similarity(said, ja, rb) {
+  const s = normJa(said);
+  if (!s) return 0;
+  return Math.max(...[ja, kanaOf(ja, rb)].map(t => { const n = normJa(t); return n ? 1 - lev(s, n) / Math.max(s.length, n.length) : 0; }));
+}
+// "拎去用": put the line into the translator, as if the Cantonese speaker had said it, and read it out
+function useLine(line) {
+  history.push({from: 'hk', src: line.yue || '', out: line.ja, rb: line.readings, done: true});
+  save(); closePrep(); render();
+  unlockAudio(); speak(line.ja, 'jp');
+}
+function lineCard(line, opts = {}) {
+  const c = div('card');
+  if (opts.tag) c.append(div('tag', opts.tag));
+  const ja = div(); ja.append(jaNode(line.ja || '', line.readings)); c.append(ja);
+  c.append(div('yue', line.yue || ''));
+  const acts = div('acts');
+  acts.append(btn('▶️ 聽', () => { unlockAudio(); speak(line.ja, 'jp'); }), btn('🐢 慢讀', () => { unlockAudio(); speak(line.ja, 'jp', 0.6); }));
+  const fb = div('fb');
+  if (opts.practice) {
+    const mic = btn('🎤 跟住講', async () => {
+      if (prepRec) { prepStopRec(); return; }
+      unlockAudio();
+      mic.textContent = '■ 講完撳我'; mic.classList.add('on'); fb.textContent = '聽緊…（用日文講）';
+      const said = await prepListen('ja-JP', s => { fb.textContent = '聽到：' + s; });
+      mic.textContent = '🎤 跟住講'; mic.classList.remove('on');
+      if (said === null) { fb.textContent = '呢個瀏覽器冇語音識別。'; return; }
+      if (!said) { fb.textContent = '聽唔到，再試一次。'; return; }
+      const p = Math.round(similarity(said, line.ja, line.readings) * 100);
+      fb.textContent = (p >= 85 ? '👍 好準！' : p >= 60 ? '🙂 唔錯，差少少，聽多次再試。' : '💪 未夠準，撳「🐢 慢讀」聽多次再試。') + `（${p}%）聽到：${said}`;
+    });
+    acts.append(mic);
+  }
+  acts.append(btn('拎去用', () => useLine(line)));
+  c.append(acts, fb);
+  return c;
+}
+function renderPrep() {
+  const out = $('prepOut'); out.textContent = '';
+  if (!prepCur) return;
+  const {data: j} = prepCur;
+  const head = div('row');
+  const saveB = btn(prepCur.saved ? '⭐ 已儲存' : '☆ 儲存', () => {
+    if (prepCur.saved) return;
+    prepCur.saved = true; prepSaved.unshift({id: prepCur.id, q: prepCur.q, topic: prepCur.topic, data: prepCur.data});
+    prepStore(); renderSaved(); saveB.textContent = '⭐ 已儲存';
+  });
+  head.append(div('mini', '「' + prepCur.q + '」— ' + prepCur.topic), saveB);
+  out.append(head);
+  out.append(Object.assign(document.createElement('h3'), {textContent: '🗣 你可以咁問'}));
+  for (const a of j.ask) out.append(lineCard(a, {tag: a.style, practice: true}));
+  if (Array.isArray(j.replies) && j.replies.length) {
+    out.append(Object.assign(document.createElement('h3'), {textContent: '👂 對方可能咁答'}));
+    for (const r of j.replies) {
+      const c = lineCard(r);
+      if (r.next && r.next.ja) { const n = div('next'); n.append(div('mini', '你可以接住講：'), lineCard(r.next, {practice: true})); c.append(n); }
+      out.append(c);
+    }
+  }
+  if (Array.isArray(j.vocab) && j.vocab.length) {
+    out.append(Object.assign(document.createElement('h3'), {textContent: '📚 重要生字'}));
+    for (const v of j.vocab) {
+      const c = div('card');
+      const ja = div(); ja.append(jaNode(v.ja || '', v.reading ? [[v.ja, v.reading]] : null)); c.append(ja, div('yue', v.yue || ''));
+      const acts = div('acts'); acts.append(btn('▶️ 聽', () => { unlockAudio(); speak(v.ja, 'jp'); }), btn('🐢 慢讀', () => { unlockAudio(); speak(v.ja, 'jp', 0.6); })); c.append(acts);
+      out.append(c);
+    }
+  }
+  out.scrollIntoView({behavior: 'smooth'});
+}
+function renderSaved() {
+  const box = $('prepSaved'); box.textContent = '';
+  if (!prepSaved.length) { box.append(div('mini', '未有。準備好之後撳「☆ 儲存」。')); return; }
+  for (const it of prepSaved) {
+    const row = div('row saved');
+    const o = btn(it.q + '（' + it.topic + '）', () => { prepCur = Object.assign({}, it, {saved: true}); $('prepIn').value = it.q; renderPrep(); });
+    o.className = 'open';
+    row.append(o, btn('🗑', () => {
+      if (!confirm('刪除「' + it.q + '」？')) return;
+      prepSaved = prepSaved.filter(x => x.id !== it.id); prepStore();
+      if (prepCur && prepCur.id === it.id) prepCur.saved = false;
+      renderSaved();
+    }));
+    box.append(row);
+  }
+}
+$('prepBtn').onclick = openPrep;
+$('prepClose').onclick = closePrep;
 if (!SR) note('呢個瀏覽器冇語音識別，請用 iPhone Safari 開。');
 render();
 (() => {
