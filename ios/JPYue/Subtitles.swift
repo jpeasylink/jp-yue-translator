@@ -263,15 +263,14 @@ final class SubtitleModel: ObservableObject {
 
 struct SubtitleView: View {
     @StateObject private var m = SubtitleModel()
-    @Environment(\.dismiss) private var dismiss
+    /// this page is on screen (it stays alive while swiped away)
+    var visible = true
+    var onBack: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Button { m.stop(); dismiss() } label: {
-                    Image(systemName: "xmark").font(.system(size: 15, weight: .semibold))
-                        .frame(width: 36, height: 36).background(Theme.card, in: Circle()).foregroundStyle(.white)
-                }
+                PageButton(title: "會話準備", forward: false) { m.stop(); onBack() }
                 langMenu($m.srcRaw)
                 Image(systemName: "arrow.right").font(.caption).foregroundStyle(Theme.muted)
                 langMenu($m.dstRaw)
@@ -351,6 +350,8 @@ struct SubtitleView: View {
         .background(Theme.surface.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .onDisappear { m.stop() }
+        .onChange(of: visible) { _, v in if !v { m.stop() } }
+        .overlay(alignment: .bottom) { PageDots(page: 2).padding(.bottom, 2) }
     }
 
     private func langMenu(_ b: Binding<String>) -> some View {

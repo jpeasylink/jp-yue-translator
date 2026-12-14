@@ -206,6 +206,7 @@ struct PrepView: View {
     /// this page is on screen (it stays alive while swiped away)
     var visible = true
     var onClose: () -> Void = {}
+    var onNext: () -> Void = {}
     @StateObject private var mic = PrepMic()
     @State private var q = ""
     @State private var busy = false
@@ -286,6 +287,7 @@ struct PrepView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("‹ 翻譯") { close() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("字幕 ›") { mic.stop(model); onNext() } }
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 3) {
                         Text("📝 會話準備").font(.headline)

@@ -32,28 +32,29 @@ struct ContentView: View {
     @AppStorage(K.topic) private var topic = "general"
     @State private var showSettings = false
     @State private var showHistory = false
-    @State private var showSubs = false
     /// 0 = translator, 1 = 會話準備; swipe left/right between them (build 22)
     @State private var page = ProcessInfo.processInfo.environment["PREP_STUB"] == "1" ? 1 : 0
 
     var body: some View {
         TabView(selection: $page) {
             translator.tag(0)
-            PrepView(visible: page == 1, onClose: { withAnimation { page = 0 } }).tag(1)
+            PrepView(visible: page == 1, onClose: { go(0) }, onNext: { go(2) }).tag(1)
+            SubtitleView(visible: page == 2, onBack: { go(1) }).tag(2)
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
         // the pages stop at the safe area: fill above and below them like before (dark top, my half's colour at the bottom)
         .background(VStack(spacing: 0) { Theme.bg; Theme.surface }.ignoresSafeArea())
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showHistory) { HistoryView() }
-        .fullScreenCover(isPresented: $showSubs) { SubtitleView() }
         .onChange(of: page) { _, p in
             // leaving a page stops its mic and any voice
             model.stopMic()
-            if p == 1 { hideKeyboard() }
+            hideKeyboard()
         }
         .onAppear { if APIKey.value.isEmpty && page == 0 { showSettings = true } }
     }
+
+    private func go(_ p: Int) { withAnimation { page = p } }
 
     private func hideKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -67,6 +68,9 @@ struct ContentView: View {
             HalfView(side: .hk)
         }
         .background(Theme.bg.ignoresSafeArea())
+        .overlay(alignment: .topTrailing) {
+            PageButton(title: "會話準備", forward: true) { go(1) }.padding(.trailing, 14).padding(.top, 10)
+        }
     }
 
     private var controls: some View {
@@ -74,7 +78,6 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 iconToggle(autoSpeak ? "speaker.wave.2.fill" : "speaker.slash", on: autoSpeak) { autoSpeak.toggle() }
                 iconToggle("arrow.up.arrow.down", on: !flat) { flat.toggle() }
-                iconToggle("captions.bubble", on: false) { model.stopMic(); showSubs = true }
                 Menu {
                     Picker("主題", selection: $topic) {
                         ForEach(Topics.list, id: \.id) { Text($0.label).tag($0.id) }
@@ -132,6 +135,7 @@ struct HalfView: View {
     private var accent: Color { Theme.accent(side) }
     // read so the view redraws when either side's language changes
     @AppStorage(K.capSize) private var capSize = 13.0
+    @AppStorage(K.flat) private var flatHeader = false
     @AppStorage(K.langTop) private var langTop = "ja"
     @AppStorage(K.langBottom) private var langBottom = "yue"
     private var L: Lang { _ = langTop; _ = langBottom; return side.lang }
@@ -231,6 +235,8 @@ struct HalfView: View {
             }
             .font(.caption).foregroundStyle(Theme.muted)
         }
+        // when the top half is upright, its header sits under the "會話準備 ›" button: leave room for it
+        .padding(.trailing, side == .jp && (flatHeader || model.topTyping) ? 120 : 0)
     }
 
     private var inputBar: some View {
@@ -531,13 +537,31 @@ struct SettingsView: View {
 /// which page is showing: the translator, or 會話準備 (swipe left/right); tap a dot to go there
 struct PageDots: View {
     let page: Int
+    static let names = ["翻譯", "會話準備", "字幕"]
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(0..<2) { i in
+            ForEach(0..<Self.names.count, id: \.self) { i in
                 Capsule().fill(i == page ? Color.white.opacity(0.85) : Color.white.opacity(0.25))
                     .frame(width: i == page ? 14 : 6, height: 6)
             }
         }
-        .accessibilityLabel(page == 0 ? "第 1 頁：翻譯。向左掃去會話準備" : "第 2 頁：會話準備。向右掃返去翻譯")
+        .accessibilityLabel("第 \(page + 1) 頁：\(Self.names[page])")
+    }
+}
+
+/// jump to the page on the left (‹ name) or on the right (name ›)
+struct PageButton: View {
+    let title: String
+    var forward: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(forward ? "\(title) ›" : "‹ \(title)")
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 12).frame(height: 34)
+                .background(Theme.card, in: Capsule())
+                .overlay(Capsule().stroke(Color.white.opacity(0.15)))
+                .foregroundStyle(.white)
+        }
     }
 }
