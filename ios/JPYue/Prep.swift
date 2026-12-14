@@ -216,6 +216,8 @@ struct PrepView: View {
     @State private var feedback: [String: String] = [:]
     @State private var confirmDelete: PrepItem?
     private let accent = Theme.accent(.hk)
+    @FocusState private var typing: Bool
+    @State private var viewH: CGFloat = 0
 
     var body: some View {
         NavigationStack {
@@ -226,6 +228,7 @@ struct PrepView: View {
                             .font(.caption).foregroundStyle(Theme.muted)
                         TextField("你想問日本人乜嘢？例如：呢款有冇其他顏色？可唔可以留貨？", text: $q, axis: .vertical)
                             .lineLimit(2...5)
+                            .focused($typing)
                             .padding(12)
                             .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
                         HStack(spacing: 8) {
@@ -239,7 +242,7 @@ struct PrepView: View {
                                     .background(mic.on == "q" ? Color.yellow.opacity(0.85) : Theme.card, in: Capsule())
                                     .foregroundStyle(mic.on == "q" ? .black : .white)
                             }
-                            Button { Task { await go() } } label: {
+                            Button { typing = false; Task { await go() } } label: {
                                 Text(busy ? "準備緊…（大約 10–30 秒）" : "準備日文講法")
                                     .font(.body.weight(.semibold))
                                     .frame(maxWidth: .infinity).frame(height: 44)
@@ -279,6 +282,27 @@ struct PrepView: View {
                         }
                     }
                     .padding(16)
+                    // fill the screen, so a tap on any empty spot closes the keyboard (buttons still get their own taps)
+                    .frame(maxWidth: .infinity, minHeight: viewH, alignment: .topLeading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { typing = false }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewH = $0 }
+                .scrollDismissesKeyboard(.interactively)
+                // our own 完成 bar above the keyboard (the system keyboard toolbar does not show inside the page view)
+                .safeAreaInset(edge: .bottom) {
+                    if typing {
+                        HStack {
+                            Spacer()
+                            Button("完成") { typing = false }
+                                .font(.body.weight(.semibold))
+                                .padding(.horizontal, 18).frame(height: 36)
+                                .background(accent, in: Capsule())
+                                .foregroundStyle(.white)
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.bar)
+                    }
                 }
                 .onChange(of: cur?.id) { _, _ in withAnimation { proxy.scrollTo("result", anchor: .top) } }
             }

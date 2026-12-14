@@ -54,11 +54,19 @@ struct ContentView: View {
         .onAppear { if APIKey.value.isEmpty && page == 0 { showSettings = true } }
     }
 
-    private func go(_ p: Int) { withAnimation { page = p } }
-
-    private func hideKeyboard() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    /// close the keyboard first and turn the page a moment later: turning while the keyboard is still going away
+    /// leaves the page view out of step with `page`, and the page buttons then stop working
+    private func go(_ p: Int) {
+        let typing = UIResponder.isTyping
+        hideKeyboard()
+        if typing {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { withAnimation { page = p } }
+        } else {
+            withAnimation { page = p }
+        }
     }
+
+    private func hideKeyboard() { UIApplication.shared.hideKeyboard() }
 
     private var translator: some View {
         VStack(spacing: 0) {
@@ -172,6 +180,7 @@ struct HalfView: View {
                     .padding(.vertical, 4)
                 }
                 .scrollIndicators(.hidden)
+                .scrollDismissesKeyboard(.interactively)
                 .onChange(of: model.history) { _, h in
                     if let last = h.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
                 }
@@ -526,10 +535,12 @@ struct SettingsView: View {
                 Section {
                     TextEditor(text: $note).frame(minHeight: 90)
                 } header: { Text("補充資料（可以唔填）") } footer: { Text("品牌、產品名、店名、人名等，每次翻譯都會參考。") }
-                Section { Text("iOS 版 1.0 (20)").foregroundStyle(.secondary) }
+                Section { Text("iOS 版 \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))").foregroundStyle(.secondary) }
             }
             .navigationTitle("設定")
+            .scrollDismissesKeyboard(.interactively)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+            .keyboardDoneButton()
         }
     }
 }
@@ -563,5 +574,16 @@ struct PageButton: View {
                 .overlay(Capsule().stroke(Color.white.opacity(0.15)))
                 .foregroundStyle(.white)
         }
+    }
+}
+
+extension UIResponder {
+    private static weak var found: UIResponder?
+    @objc private func reportFirstResponder() { UIResponder.found = self }
+    /// a text field has the keyboard now
+    static var isTyping: Bool {
+        found = nil
+        UIApplication.shared.sendAction(#selector(reportFirstResponder), to: nil, from: nil, for: nil)
+        return found is UITextField || found is UITextView
     }
 }

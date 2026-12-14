@@ -37,6 +37,7 @@ struct LangField: UIViewRepresentable {
         f.setContentHuggingPriority(.defaultLow, for: .horizontal)
         f.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         f.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        f.inputAccessoryView = KeyboardBar.make(lang: lang)
         return f
     }
 
@@ -70,5 +71,34 @@ struct LangField: UIViewRepresentable {
         func textFieldDidBeginEditing(_ f: UITextField) { lastFocused = true; if !parent.focused { parent.focused = true } }
         func textFieldDidEndEditing(_ f: UITextField) { lastFocused = false; if parent.focused { parent.focused = false } }
         func textFieldShouldReturn(_ f: UITextField) -> Bool { parent.onSubmit(); return false }
+    }
+}
+
+/// a bar above the keyboard with a 完成 button that closes it (build 24)
+enum KeyboardBar {
+    static func make(lang: Lang) -> UIToolbar {
+        let bar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+        bar.sizeToFit()
+        let title = lang.t("閉じる", "完成", "Done")
+        let done = UIBarButtonItem(title: title, primaryAction: UIAction { _ in UIApplication.shared.hideKeyboard() })
+        done.style = .done
+        bar.items = [UIBarButtonItem(systemItem: .flexibleSpace), done]
+        return bar
+    }
+}
+
+extension UIApplication {
+    func hideKeyboard() { sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+}
+
+extension View {
+    /// a 完成 button above the keyboard for SwiftUI text fields in this screen (use once per screen)
+    func keyboardDoneButton() -> some View {
+        toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("完成") { UIApplication.shared.hideKeyboard() }.fontWeight(.semibold)
+            }
+        }
     }
 }
