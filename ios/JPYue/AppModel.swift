@@ -206,8 +206,8 @@ final class AppModel: ObservableObject {
         var prompt = ""
         if wantRb {
             prompt += "Japanese text A:\n\(ja)\n\n"
-            parts.append("\"readings\": list every word in text A that contains kanji, in the order they appear, as [word exactly as written in the text, reading in hiragana]. Include okurigana in the word if it is attached, e.g. [[\"東京\",\"とうきょう\"],[\"行きます\",\"いきます\"]].")
-            keys.append("\"readings\": [...]")
+            parts.append("\"ruby\": text A copied exactly, character for character, except that " + Furigana.inlineRule)
+            keys.append("\"ruby\": \"...\"")
         }
         if wantBack {
             prompt += "\(m.outLang.english) text B:\n\(m.out)\n\n"
@@ -222,14 +222,21 @@ final class AppModel: ObservableObject {
         prompt += "\nReply with only a JSON object: {" + keys.joined(separator: ", ") + "}"
         let out = m.out
         Task {
-            guard let raw = try? await Claude.stream(prompt, model: "claude-haiku-5-5", onText: { _ in }),
-                  let a = raw.firstIndex(of: "{"), let b = raw.lastIndex(of: "}"),
-                  let j = try? JSONSerialization.jsonObject(with: Data(raw[a...b].utf8)) as? [String: Any] else { return }
+            var j: [String: Any] = [:]
+            if let raw = try? await Claude.stream(prompt, model: "claude-haiku-5-5", onText: { _ in }),
+               let a = raw.firstIndex(of: "{"), let b = raw.lastIndex(of: "}"),
+               let o = try? JSONSerialization.jsonObject(with: Data(raw[a...b].utf8)) as? [String: Any] { j = o }
             update(id) { m in
                 guard m.out == out else { return }
-                if wantRb, let r = j["readings"] as? [[String]] { m.rb = r }
                 if wantBack { m.yue = (j["yue"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
                 if wantEn { m.en = (j["en"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+            }
+            if wantRb {
+                // readings the AI wrote into its copy, placed on the real text; kanji it missed go back to it once
+                let first = Furigana.parse(j["ruby"] as? String ?? "").pairs
+                let rb = await Furigana.complete([(ja, first)])[0]
+                // set even when empty: then the device's dictionary fills what is left
+                update(id) { m in if m.out == out { m.rb = rb } }
             }
             save()
         }

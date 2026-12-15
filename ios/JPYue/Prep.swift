@@ -72,11 +72,11 @@ enum Prep {
         p += """
 
         Write natural spoken Japanese that a learner can say aloud. All Cantonese text must be colloquial Hong Kong Cantonese in Traditional Chinese (係、唔、咗、嘅、喺、佢), not Mandarin or Standard Written Chinese.
-        For every Japanese line give "readings": every word that contains kanji, in order, as [word exactly as written, reading in hiragana], e.g. [["在庫","ざいこ"],["聞きます","ききます"]].
+        In every "ja" field, \(Furigana.inlineRule)
         Reply with ONLY a JSON object, no other text:
         {
-         "ask": [ 2 or 3 ways to ask it, from most polite to simplest: {"style": "禮貌" | "普通" | "最簡單", "ja": "...", "readings": [...], "yue": "Cantonese meaning"} ],
-         "replies": [ 4 to 6 likely answers the Japanese person may give, covering yes / no / it depends / a question back: {"ja": "...", "readings": [...], "yue": "Cantonese meaning", "next": {"ja": "what the Cantonese speaker can say next", "readings": [...], "yue": "Cantonese meaning"}} ],
+         "ask": [ 2 or 3 ways to ask it, from most polite to simplest: {"style": "禮貌" | "普通" | "最簡單", "ja": "...", "yue": "Cantonese meaning"} ],
+         "replies": [ 4 to 6 likely answers the Japanese person may give, covering yes / no / it depends / a question back: {"ja": "...", "yue": "Cantonese meaning", "next": {"ja": "what the Cantonese speaker can say next", "yue": "Cantonese meaning"}} ],
          "vocab": [ up to 8 key words: {"ja": "...", "reading": "hiragana", "yue": "Cantonese meaning"} ]
         }
         """
@@ -88,6 +88,42 @@ enum Prep {
               let data = try? JSONDecoder().decode(PrepData.self, from: Data(raw[a...b].utf8)), !data.ask.isEmpty
         else { throw ClaudeError.http("AI 回覆格式唔啱，再試一次") }
         return data
+    }
+
+    /// take the readings out of the bracketed Japanese, then ask the AI once more for any kanji it missed
+    static func withReadings(_ data: PrepData) async -> PrepData {
+        var d = data
+        func split(_ ja: String, _ rb: [[String]]?) -> (String, [[String]]?) {
+            guard ja.contains("[") || ja.contains("［") else { return (ja, rb) }
+            let p = Furigana.parse(ja)
+            return (p.text, p.pairs)
+        }
+        d.ask = d.ask.map { var l = $0; (l.ja, l.readings) = split(l.ja, l.readings); return l }
+        d.replies = d.replies?.map { r in
+            var r = r
+            (r.ja, r.readings) = split(r.ja, r.readings)
+            if var n = r.next { (n.ja, n.readings) = split(n.ja, n.readings); r.next = n }
+            return r
+        }
+        for i in (d.vocab ?? []).indices where d.vocab![i].ja.contains("[") || d.vocab![i].ja.contains("［") {
+            let p = Furigana.parse(d.vocab![i].ja)
+            d.vocab![i].ja = p.text
+            if d.vocab![i].reading == nil, p.pairs.count == 1, p.pairs[0][0] == p.text { d.vocab![i].reading = p.pairs[0][1] }
+        }
+        // every line, in one list, for one more call
+        var items: [(text: String, rb: [[String]])] = d.ask.map { ($0.ja, $0.readings ?? []) }
+        for r in d.replies ?? [] {
+            items.append((r.ja, r.readings ?? []))
+            if let n = r.next { items.append((n.ja, n.readings ?? [])) }
+        }
+        let done = await Furigana.complete(items)
+        var k = 0
+        for i in d.ask.indices { d.ask[i].readings = done[k]; k += 1 }
+        for i in (d.replies ?? []).indices {
+            d.replies![i].readings = done[k]; k += 1
+            if d.replies![i].next != nil { d.replies![i].next!.readings = done[k]; k += 1 }
+        }
+        return d
     }
 
     // how close what was said is to the target: compare without punctuation, and also against the kana reading
@@ -127,10 +163,11 @@ enum Prep {
     #if DEBUG
     /// for testing in the simulator without the API: launch with PREP_STUB=1
     static let stub = """
-    {"ask":[{"style":"禮貌","ja":"この商品の他の色はありますか？","readings":[["商品","しょうひん"],["他","ほか"],["色","いろ"]],"yue":"呢件貨有冇其他顏色？"},{"style":"最簡單","ja":"他の色ある？","readings":[["他","ほか"],["色","いろ"]],"yue":"有冇其他色？"}],
-    "replies":[{"ja":"2018年式のN-BOXで、走行距離は5万キロくらいです。車検証を見せていただけますか？","readings":[["2018年式","にせんじゅうはちねんしき"]],"yue":"有呀。","next":{"ja":"見せてください。","readings":[["見せて","みせて"]],"yue":"俾我睇下。"}},{"ja":"申し訳ございません、在庫切れです。","readings":[["申し訳","もうしわけ"],["在庫切れ","ざいこぎれ"]],"yue":"唔好意思，冇貨。","next":{"ja":"取り寄せできますか？","readings":[["取り寄せ","とりよせ"]],"yue":"可唔可以調貨？"}}],
+    {"ask":[{"style":"禮貌","ja":"この商品[しょうひん]の他[ほか]の色[いろ]はありますか？","yue":"呢件貨有冇其他顏色？"},{"style":"最簡單","ja":"他[ほか]の色ある？","yue":"有冇其他色？"}],
+    "replies":[{"ja":"2018年式[にせんじゅうはちねんしき]のN-BOXで、走行距離は5万[まん]キロくらいです。車検証[しゃけんしょう]を見[み]せていただけますか？","yue":"有呀。","next":{"ja":"見せてください。","yue":"俾我睇下。"}},{"ja":"申[もう]し訳[わけ]ございません、在庫切[ざいこぎ]れです。","yue":"唔好意思，冇貨。","next":{"ja":"取[と]り寄[よ]せできますか？","yue":"可唔可以調貨？"}}],
     "vocab":[{"ja":"在庫","reading":"ざいこ","yue":"存貨"}]}
     """
+
     #endif
 }
 
@@ -356,7 +393,7 @@ struct PrepView: View {
             #else
             raw = try await Claude.stream(Prep.prompt(text), model: UserDefaults.standard.str(K.model, "claude-opus-5-5"), effort: "medium", onText: { _ in })
             #endif
-            cur = PrepItem(q: text, topic: Prep.topicLabel, data: try Prep.parse(raw))
+            cur = PrepItem(q: text, topic: Prep.topicLabel, data: await Prep.withReadings(try Prep.parse(raw)))
             feedback = [:]
         } catch {
             msg = "準備唔到：\(error.localizedDescription)"
