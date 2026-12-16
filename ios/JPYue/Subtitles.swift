@@ -266,11 +266,18 @@ struct SubtitleView: View {
     /// this page is on screen (it stays alive while swiped away)
     var visible = true
     var onBack: () -> Void = {}
+    var onNext: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
+            // page buttons in the top corners, like the other pages; the languages on their own row below
+            HStack {
                 PageButton(title: "會話準備", forward: false) { m.stop(); onBack() }
+                Spacer()
+                PageButton(title: "學日文", forward: true) { m.stop(); onNext() }
+            }
+            .padding(.horizontal, 14).padding(.top, 10)
+            HStack(spacing: 10) {
                 langMenu($m.srcRaw)
                 Image(systemName: "arrow.right").font(.caption).foregroundStyle(Theme.muted)
                 langMenu($m.dstRaw)

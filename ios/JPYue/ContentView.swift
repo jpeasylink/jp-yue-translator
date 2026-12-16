@@ -33,13 +33,14 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var showHistory = false
     /// 0 = translator, 1 = 會話準備; swipe left/right between them (build 22)
-    @State private var page = ProcessInfo.processInfo.environment["PREP_STUB"] == "1" ? 1 : 0
+    @State private var page = ProcessInfo.processInfo.environment["LEARN_STUB"] == "1" ? 3 : ProcessInfo.processInfo.environment["PREP_STUB"] == "1" ? 1 : 0
 
     var body: some View {
         TabView(selection: $page) {
             translator.tag(0)
             PrepView(visible: page == 1, onClose: { go(0) }, onNext: { go(2) }).tag(1)
-            SubtitleView(visible: page == 2, onBack: { go(1) }).tag(2)
+            SubtitleView(visible: page == 2, onBack: { go(1) }, onNext: { go(3) }).tag(2)
+            LearnView(visible: page == 3, onBack: { go(2) }).tag(3)
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
         // the pages stop at the safe area: fill above and below them like before (dark top, my half's colour at the bottom)
@@ -548,7 +549,7 @@ struct SettingsView: View {
 /// which page is showing: the translator, or 會話準備 (swipe left/right); tap a dot to go there
 struct PageDots: View {
     let page: Int
-    static let names = ["翻譯", "會話準備", "字幕"]
+    static let names = ["翻譯", "會話準備", "字幕", "學日文"]
     var body: some View {
         HStack(spacing: 6) {
             ForEach(0..<Self.names.count, id: \.self) { i in

@@ -49,14 +49,15 @@ final class SpeechInput {
         return nil
     }
 
-    func start(locale: String, recordTo: URL? = nil, onText: @escaping (String) -> Void, onEnd: @escaping (String?) -> Void) throws {
-        try start(locales: [locale], recordTo: recordTo, onText: { onText($0[locale] ?? "") }, onEnd: onEnd)
+    func start(locale: String, raw: Bool = false, recordTo: URL? = nil, onText: @escaping (String) -> Void, onEnd: @escaping (String?) -> Void) throws {
+        try start(locales: [locale], raw: raw, recordTo: recordTo, onText: { onText($0[locale] ?? "") }, onEnd: onEnd)
     }
 
     /// The same mic sound goes to one recognizer per locale (auto language mode uses Japanese and Cantonese together).
     /// onText: the text heard so far, by locale; onEnd: every recognizer stopped by itself (error message or nil)
     /// subtitles: keep other apps' sound playing (a podcast), and recognize on the device when it can (no one-minute limit)
-    func start(locales: [String], subtitles: Bool = false, recordTo: URL? = nil, onText: @escaping ([String: String]) -> Void, onEnd: @escaping (String?) -> Void) throws {
+    /// raw: as close as possible to what was actually said, for 學日文 (no punctuation added, no tidying up)
+    func start(locales: [String], subtitles: Bool = false, raw: Bool = false, recordTo: URL? = nil, onText: @escaping ([String: String]) -> Void, onEnd: @escaping (String?) -> Void) throws {
         stop()
         gen += 1
         let myGen = gen
@@ -76,8 +77,13 @@ final class SpeechInput {
         let reqs = recs.map { (_, rec) -> SFSpeechAudioBufferRecognitionRequest in
             let r = SFSpeechAudioBufferRecognitionRequest()
             r.shouldReportPartialResults = true
-            r.addsPunctuation = true
+            r.addsPunctuation = !raw
             if subtitles { r.taskHint = .dictation }
+            if raw {
+                // dictation: words as said, rather than guessing a likely search or command
+                r.taskHint = .dictation
+                r.contextualStrings = []
+            }
             return r
         }
         requests = reqs

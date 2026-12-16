@@ -196,7 +196,7 @@ final class PrepMic: ObservableObject {
     private var finish: ((String) -> Void)?
     private var asked = false
 
-    func toggle(_ tag: String, locale: String, model: AppModel, done: @escaping (String) -> Void) {
+    func toggle(_ tag: String, locale: String, raw: Bool = false, model: AppModel, done: @escaping (String) -> Void) {
         if on != nil { stop(model); return }
         Task {
             if !asked {
@@ -207,7 +207,7 @@ final class PrepMic: ObservableObject {
             live = ""
             finish = done
             do {
-                try model.speech.start(locale: locale, onText: { [weak self] t in
+                try model.speech.start(locale: locale, raw: raw, onText: { [weak self] t in
                     guard let self, self.on == tag else { return }
                     self.live = t
                     self.pause?.cancel()
