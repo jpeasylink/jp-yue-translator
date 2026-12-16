@@ -109,6 +109,9 @@ enum Furigana {
             let m = missing(it.text, it.rb).map { $0.1 }
             return m.isEmpty ? nil : (n, m)
         }
+        #if DEBUG
+        for (n, it) in items.enumerated() { print("[furigana] 1 AI inline: \(it.text) → \(it.rb)") ; _ = n }
+        #endif
         guard !gaps.isEmpty else { return result }
         var p = "Give the hiragana reading of each listed kanji word, as it is read in its Japanese sentence.\n"
         for (n, words) in gaps {
@@ -118,11 +121,23 @@ enum Furigana {
         p += "If a listed word is only part of a longer word, give the reading of just the listed part. Example: {\"1\": [[\"車検証\",\"しゃけんしょう\"]]}"
         guard let raw = try? await ask(p),
               let a = raw.firstIndex(of: "{"), let b = raw.lastIndex(of: "}"),
-              let j = try? JSONSerialization.jsonObject(with: Data(raw[a...b].utf8)) as? [String: Any] else { return result }
+              let j = try? JSONSerialization.jsonObject(with: Data(raw[a...b].utf8)) as? [String: Any] else {
+            #if DEBUG
+            print("[furigana] 2 AI call failed; 3 device dictionary will fill \(gaps.map { $0.1 })")
+            #endif
+            return result
+        }
         for (n, _) in gaps {
             guard let more = j["\(n + 1)"] as? [[String]] else { continue }
             result[n] = merge(items[n].text, items[n].rb, more)
         }
+        #if DEBUG
+        for (n, words) in gaps {
+            print("[furigana] 2 AI asked again for \(words) → \(j["\(n + 1)"] ?? "nothing")")
+            let left = missing(items[n].text, result[n]).map { $0.1 }
+            if !left.isEmpty { print("[furigana] 3 device dictionary will fill \(left)") }
+        }
+        #endif
         return result
     }
 
