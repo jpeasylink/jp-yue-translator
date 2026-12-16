@@ -10,29 +10,47 @@ struct RubyText: UIViewRepresentable {
     var size: CGFloat = 16
     var color: UIColor = .label
 
-    func makeUIView(context: Context) -> UILabel {
-        let l = UILabel()
+    /// room on each side for a reading wider than its kanji at the start or end of a line: the label is this much
+    /// wider than the view on both sides, and the text is indented by it, so the reading is drawn, not cut off (build 28)
+    private var pad: CGFloat { size * 0.75 }
+
+    final class Box: UIView {
+        let label = UILabel()
+        var pad: CGFloat = 0
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            label.frame = bounds.insetBy(dx: -pad, dy: 0)
+        }
+    }
+
+    func makeUIView(context: Context) -> Box {
+        let b = Box()
+        b.clipsToBounds = false
+        let l = b.label
         l.numberOfLines = 0
-        // word wrapping follows Japanese line-break rules (no 、 or 。 at the start of a line);
-        // char wrapping broke lines in the middle of a word with a reading, and the reading was then not drawn (build 27)
         l.lineBreakMode = .byWordWrapping
         l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        return l
+        b.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        b.addSubview(l)
+        return b
     }
 
     final class Coordinator { var width: CGFloat = 0 }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func updateUIView(_ l: UILabel, context: Context) {
+    func updateUIView(_ b: Box, context: Context) {
+        b.pad = pad
         let w = context.coordinator.width
-        l.attributedText = attributed(width: w > 0 ? w : nil)
+        b.label.attributedText = attributed(width: w > 0 ? w : nil)
+        b.setNeedsLayout()
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UILabel, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: Box, context: Context) -> CGSize? {
         let w = proposal.width ?? 320
         context.coordinator.width = w
-        uiView.attributedText = attributed(width: w)
-        let s = uiView.sizeThatFits(CGSize(width: w, height: .greatestFiniteMagnitude))
+        uiView.pad = pad
+        uiView.label.attributedText = attributed(width: w)
+        let s = uiView.label.sizeThatFits(CGSize(width: w + 2 * pad, height: .greatestFiniteMagnitude))
         return CGSize(width: w, height: ceil(s.height))
     }
 
@@ -43,6 +61,9 @@ struct RubyText: UIViewRepresentable {
         let anns = Furigana.annotations(text, rb)
         // taller lines leave room above each line for the readings
         let ps = NSMutableParagraphStyle()
+        ps.firstLineHeadIndent = pad
+        ps.headIndent = pad
+        ps.tailIndent = -pad
         if !anns.isEmpty { ps.minimumLineHeight = size * 1.9 }
         ps.lineBreakMode = .byWordWrapping
         let base: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: size), .foregroundColor: color, .paragraphStyle: ps]
@@ -71,44 +92,43 @@ struct RubyText: UIViewRepresentable {
         // characters that may not start a line: they stay at the end of the line before
         let noStart = Set("、。，．,.！!？?）)」』】〉》・ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ…")
         let maxW = (width ?? .greatestFiniteMagnitude) - 2
-        let out = NSMutableAttributedString()
-        // the line being filled, measured by Core Text itself (readings included)
-        let line = NSMutableAttributedString()
-        var last: (Int, NSAttributedString)? = nil   // where the last piece starts in out
-        func lineWidth(_ s: NSAttributedString) -> CGFloat {
-            CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(s), nil, nil, nil))
+        func piece(_ t: String, _ reading: String?, _ align: CTRubyAlignment = .center) -> NSAttributedString {
+            guard let reading else { return NSAttributedString(string: t, attributes: base) }
+            let ruby = CTRubyAnnotationCreateWithAttributes(align, .auto, .before, reading as CFString,
+                                                            [kCTRubyAnnotationSizeFactorAttributeName: 0.5] as CFDictionary)
+            var a = base
+            a[NSAttributedString.Key(kCTRubyAnnotationAttributeName as String)] = ruby
+            return NSAttributedString(string: t, attributes: a)
         }
-        for (t, reading) in units {
-            let piece: NSAttributedString
-            if let reading {
-                let ruby = CTRubyAnnotationCreateWithAttributes(.center, .auto, .before, reading as CFString,
-                                                                [kCTRubyAnnotationSizeFactorAttributeName: 0.5] as CFDictionary)
-                var a = base
-                a[NSAttributedString.Key(kCTRubyAnnotationAttributeName as String)] = ruby
-                piece = NSAttributedString(string: t, attributes: a)
-            } else {
-                piece = NSAttributedString(string: t, attributes: base)
-            }
-            if t == "\n" { out.append(piece); line.setAttributedString(NSAttributedString()); last = nil; continue }
-            if line.length > 0 {
-                let tryLine = NSMutableAttributedString(attributedString: line)
-                tryLine.append(piece)
-                if lineWidth(tryLine) > maxW {
-                    if t.count == 1 && noStart.contains(t.first!) {
-                        // 、 or 。 may not start a line: take the piece before it down too
-                        if let (at, prev) = last, at > 0, prev.length < line.length {
-                            out.insert(NSAttributedString(string: "\u{2028}", attributes: base), at: at)
-                            line.setAttributedString(prev)
-                        }
-                    } else {
-                        out.append(NSAttributedString(string: "\u{2028}", attributes: base))
-                        line.setAttributedString(NSAttributedString())
+        func lineWidth(_ line: [(String, String?)]) -> CGFloat {
+            let s = NSMutableAttributedString()
+            for (t, r) in line { s.append(piece(t, r)) }
+            return CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(s), nil, nil, nil))
+        }
+        // first sort the pieces into lines, measured by Core Text itself (readings included)
+        var lines: [[(String, String?)]] = [[]]
+        var hard: [Bool] = []          // line ended by a new line in the text
+        for u in units {
+            if u.0 == "\n" { hard.append(true); lines.append([]); continue }
+            if !lines[lines.count - 1].isEmpty, lineWidth(lines[lines.count - 1] + [u]) > maxW {
+                if u.0.count == 1 && noStart.contains(u.0.first!) {
+                    // 、 or 。 may not start a line: take the piece before it down too
+                    if lines[lines.count - 1].count > 1 {
+                        let prev = lines[lines.count - 1].removeLast()
+                        hard.append(false); lines.append([prev])
                     }
+                } else {
+                    hard.append(false); lines.append([])
                 }
             }
-            last = (out.length, piece)
-            line.append(piece)
-            out.append(piece)
+            lines[lines.count - 1].append(u)
+        }
+        let out = NSMutableAttributedString()
+        for (n, line) in lines.enumerated() {
+            if n > 0 { out.append(NSAttributedString(string: hard[n - 1] ? "\n" : "\u{2028}", attributes: base)) }
+            for (t, r) in line {
+                out.append(piece(t, r))
+            }
         }
         return out
     }
