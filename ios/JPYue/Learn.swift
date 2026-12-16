@@ -204,6 +204,9 @@ struct LearnView: View {
     @State private var typed = ""
     @State private var practice: [String: String] = [:]
     @FocusState private var typing: Bool
+    /// show the Cantonese meaning of every line (off: tap 👁 睇中文 on a line to see just that one) (build 30)
+    @AppStorage("learnShowYue") private var showYue = true
+    @State private var revealed: Set<String> = []
     private let accent = Theme.accent(.jp)
 
     var body: some View {
@@ -222,7 +225,11 @@ struct LearnView: View {
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: lm.turns.count) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
-                .onChange(of: lm.hints.count) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+                .onChange(of: lm.hints) { _, _ in
+                    // new hints start hidden again (they reuse the keys h0, h1, h2)
+                    revealed = revealed.filter { !$0.hasPrefix("h") }
+                    withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+                }
                 .onChange(of: lm.busy) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
                 .safeAreaInset(edge: .bottom) {
                     if !lm.topic.isEmpty { bottomBar } else if typing {
@@ -321,7 +328,15 @@ struct LearnView: View {
 
     private var chat: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("題目：\(lm.topic)").font(.caption).foregroundStyle(Theme.muted)
+            HStack {
+                Text("題目：\(lm.topic)").font(.caption).foregroundStyle(Theme.muted)
+                Spacer()
+                Toggle("顯示中文", isOn: $showYue)
+                    .font(.footnote).foregroundStyle(.white)
+                    .fixedSize()
+                    .tint(accent)
+                    .onChange(of: showYue) { _, _ in revealed = [] }
+            }
             ForEach(lm.turns) { t in
                 if t.tutor { tutorBubble(t) } else { myBubble(t) }
             }
@@ -391,7 +406,16 @@ struct LearnView: View {
     private func lineCard(_ l: PrepLine, key: String, practiceIt: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             RubyText(text: l.ja, rb: l.readings, size: 21, color: .white)
-            if !l.yue.isEmpty { Text(l.yue).font(.subheadline).foregroundStyle(Theme.muted) }
+            if !l.yue.isEmpty {
+                if showYue || revealed.contains(key) {
+                    Text(l.yue).font(.subheadline).foregroundStyle(Theme.muted)
+                } else {
+                    Button { revealed.insert(key) } label: {
+                        Text("👁 睇中文").font(.footnote).foregroundStyle(Theme.muted)
+                            .padding(.vertical, 2)
+                    }
+                }
+            }
             Flow(spacing: 6) {
                 small("▶️ 聽") { model.speaker.speak(l.ja, side: .jp, lang: .ja) }
                 small("🐢 慢讀") { slow(l.ja) }
