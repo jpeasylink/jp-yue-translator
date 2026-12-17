@@ -479,9 +479,11 @@ struct SettingsView: View {
     @AppStorage(K.extras) private var extras = true
     @AppStorage(K.custom) private var custom = ""
     @AppStorage(K.note) private var note = ""
+    @FocusState private var noteFocused: Bool
 
     var body: some View {
         NavigationStack {
+          ScrollViewReader { proxy in
             Form {
                 Section {
                     SecureField("sk-ant-...", text: $apiKey).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -548,10 +550,16 @@ struct SettingsView: View {
                     TextField("例如：二手車買賣", text: $custom)
                 } header: { Text("自己輸入主題") } footer: { Text("主題揀「✏️ 自己輸入」先會用。") }
                 Section {
-                    TextEditor(text: $note).frame(minHeight: 90)
+                    TextEditor(text: $note).frame(minHeight: 90).focused($noteFocused)
                 } header: { Text("補充資料（可以唔填）") } footer: { Text("品牌、產品名、店名、人名等，每次翻譯都會參考。") }
+                    .id("note")
                 Section { Text("iOS 版 \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))").foregroundStyle(.secondary) }
             }
+            // the box sat behind the keyboard while typing in it (build 33): bring it up once the keyboard is in
+            .onChange(of: noteFocused) { _, f in
+                if f { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { withAnimation { proxy.scrollTo("note", anchor: .center) } } }
+            }
+          }
             .navigationTitle("設定")
             .scrollDismissesKeyboard(.interactively)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
