@@ -175,6 +175,7 @@ extension AppModel {
     /// "拎去用": put a prepared line into the conversation as if I had said it, and read the Japanese out
     func usePrepared(_ line: PrepLine) {
         stopMic()
+        splitIfStale()
         var m = Msg(from: .hk, src: line.yue.isEmpty ? line.ja : line.yue)
         m.lang = .yue
         m.to = .ja

@@ -25,16 +25,49 @@ final class AppModel: ObservableObject {
             if d.string(forKey: K.effort) != "low" { d.set("high", forKey: K.effort) }
             d.set(true, forKey: "effortHigh17")
         }
-        if let data = d.data(forKey: K.log), let h = try? JSONDecoder().decode([Msg].self, from: data) { history = h }
-        if let data = d.data(forKey: K.convos), let c = try? JSONDecoder().decode([Convo].self, from: data) { convos = c }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["SEED30"] == "1" { Self.seedBuild30() }
+        #endif
+        Store.migrate()
+        history = Store.loadCurrent()
+        convos = Store.loadConvos()
     }
 
-    func saveConvos() {
-        if let data = try? JSONEncoder().encode(Array(convos.prefix(200))) { d.set(data, forKey: K.convos) }
+    #if DEBUG
+    /// test only: put back data the way build 30 kept it (UserDefaults), with recordings, to test the move to files
+    static func seedBuild30() {
+        let d = UserDefaults.standard
+        try? FileManager.default.removeItem(at: Store.dir)
+        d.removeObject(forKey: "store31")
+        func msg(_ i: Int, _ at: Date, jp: Bool) -> Msg {
+            var m = Msg(from: jp ? .jp : .hk, src: jp ? "テスト\(i)番目の車検証です" : "測試第\(i)句")
+            m.lang = jp ? .ja : .yue; m.to = jp ? .yue : .ja
+            m.out = jp ? "測試第\(i)句（譯）" : "テスト\(i)（訳）"
+            m.at = at; m.done = true
+            m.audio = "seed-\(i).m4a"
+            FileManager.default.createFile(atPath: Clips.url(m.audio!).path, contents: Data("x".utf8))
+            return m
+        }
+        let start = Date().addingTimeInterval(-2 * 3600)
+        let cur = (0..<65).map { msg($0, start.addingTimeInterval(Double($0) * 20), jp: $0 % 2 == 0) }
+        d.set(try! JSONEncoder().encode(cur), forKey: K.log)
+        let cs = (0..<3).map { k -> Convo in
+            let day = Date().addingTimeInterval(-Double(k + 1) * 86400)
+            let ms = (0..<5).map { msg(100 + k * 10 + $0, day.addingTimeInterval(Double($0) * 60), jp: $0 % 2 == 0) }
+            return Convo(date: day, topic: "car", msgs: ms)
+        }
+        d.set(try! JSONEncoder().encode(cs), forKey: K.convos)
     }
+    #endif
 
-    func save() {
-        if let data = try? JSONEncoder().encode(Array(history.suffix(60))) { d.set(data, forKey: K.log) }
+    /// every line of the conversation on screen, no limit (build 31)
+    func save() { Store.saveCurrent(history) }
+
+    /// a new line after a long quiet spell starts a new conversation, so each meeting is its own entry in 對話記錄
+    static let splitAfter: TimeInterval = 30 * 60
+    func splitIfStale() {
+        let last = history.filter { $0.done && !$0.failed }.compactMap(\.at).max()
+        if let last, Date().timeIntervalSince(last) > Self.splitAfter { clear() }
     }
 
     func statusText(_ s: Side) -> String { status[s] ?? s.idle }
@@ -128,6 +161,7 @@ final class AppModel: ObservableObject {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { Clips.delete(clip); return }
         guard !translating else { note = "翻譯緊，等一陣"; Clips.delete(clip); return }
+        splitIfStale()
         var m = Msg(from: side, src: text)
         m.lang = side.lang
         m.to = side.other.lang
@@ -164,6 +198,7 @@ final class AppModel: ObservableObject {
                 enrich(id)
             } catch {
                 update(id) { $0.out = "（翻譯失敗：\(error.localizedDescription)）"; $0.done = true; $0.failed = true }
+                save()
                 translating = false
                 status[side] = nil
             }
@@ -244,10 +279,12 @@ final class AppModel: ObservableObject {
 
     /// keep the conversation in the history list, then start a new one
     func clear() {
-        let msgs = history.filter { $0.done && !$0.failed && $0.skipped != true }
+        // every finished line, also ones that failed to translate or were only はい: nothing is dropped
+        let msgs = history.filter { $0.done }
         if !msgs.isEmpty {
-            convos.insert(Convo(date: msgs.first?.at ?? Date(), topic: d.str(K.topic, "general"), msgs: msgs, summary: currentSummary), at: 0)
-            saveConvos()
+            let c = Convo(date: msgs.first?.at ?? Date(), topic: d.str(K.topic, "general"), msgs: msgs, summary: currentSummary)
+            Store.save(c)
+            convos.insert(c, at: 0)
         }
         history = []
         currentSummary = ""
@@ -257,7 +294,7 @@ final class AppModel: ObservableObject {
     func deleteConvos(_ ids: Set<UUID>) {
         convos.filter { ids.contains($0.id) }.flatMap { $0.msgs }.forEach { Clips.delete($0.audio) }
         convos.removeAll { ids.contains($0.id) }
-        saveConvos()
+        ids.forEach(Store.delete)
     }
 
     // MARK: summary and sharing
@@ -284,19 +321,22 @@ final class AppModel: ObservableObject {
         let s = try await Claude.stream(prompt, model: d.str(K.model, "claude-opus-5-5"), effort: "low", onText: { _ in })
         if let id = convoID, let i = convos.firstIndex(where: { $0.id == id }) {
             convos[i].summary = s
-            saveConvos()
+            Store.save(convos[i])
         } else {
             currentSummary = s
         }
     }
 
     func transcript(msgs: [Msg], summary: String, date: Date) -> String {
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm"
-        var t = "翻譯 對話記錄 \(f.string(from: date))\n"
+        let f = DateFormatter(); f.dateFormat = "yyyy年M月d日 HH:mm"
+        let t2 = DateFormatter(); t2.dateFormat = "HH:mm:ss"
+        let end = msgs.compactMap(\.at).max() ?? date
+        var t = "翻譯 對話記錄 \(f.string(from: date)) – \(t2.string(from: end))\n"
         if !summary.isEmpty { t += "\n【摘要】\n\(summary)\n" }
         t += "\n【對話】\n"
         for m in msgs {
-            t += m.srcLang.short + "：" + m.src + "\n　→ " + m.out + "\n"
+            let at = m.at.map { "[\(t2.string(from: $0))] " } ?? ""
+            t += at + m.srcLang.short + "：" + m.src + (m.audio != nil ? "　（錄音：\(m.audio!)）" : "") + "\n　→ " + m.out + "\n"
         }
         return t
     }
