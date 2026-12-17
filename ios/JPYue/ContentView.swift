@@ -32,6 +32,7 @@ struct ContentView: View {
     @AppStorage(K.topic) private var topic = "general"
     @State private var showSettings = false
     @State private var showHistory = false
+    @Environment(\.scenePhase) private var scenePhase
     /// 0 = translator, 1 = 會話準備; swipe left/right between them (build 22)
     @State private var page = ProcessInfo.processInfo.environment["LEARN_STUB"] == "1" ? 3 : ProcessInfo.processInfo.environment["PREP_STUB"] == "1" ? 1 : 0
 
@@ -51,7 +52,9 @@ struct ContentView: View {
             // leaving a page stops its mic and any voice
             model.stopMic()
             hideKeyboard()
+            if p == 0 { model.jumpToEnd += 1 }
         }
+        .onChange(of: scenePhase) { _, ph in if ph == .active { model.jumpToEnd += 1 } }
         .onAppear { if APIKey.value.isEmpty && page == 0 { showSettings = true } }
     }
 
@@ -196,6 +199,10 @@ struct HalfView: View {
                 .onChange(of: model.history) { _, h in
                     if let last = h.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
                 }
+                // build 34: the list started at the top on opening the app and on coming back to this page,
+                // because it only scrolled when a line was added. Now it also goes to the newest line then.
+                .onAppear { toEnd(proxy) }
+                .onChange(of: model.jumpToEnd) { _, _ in toEnd(proxy) }
                 .onChange(of: editing?.id) { _, id in
                     if let id { withAnimation { proxy.scrollTo(id, anchor: .bottom) } }
                 }
@@ -229,6 +236,14 @@ struct HalfView: View {
         .background(Theme.surface)
         .onChange(of: focused) { _, _ in reportTyping() }
         .onChange(of: editing) { _, _ in reportTyping() }
+    }
+
+    /// show the newest line, with no animation; again a moment later, once the lazy rows have their real heights
+    private func toEnd(_ proxy: ScrollViewProxy) {
+        guard editing == nil else { return }
+        let go = { if let last = model.history.last { proxy.scrollTo(last.id, anchor: .bottom) } }
+        DispatchQueue.main.async(execute: go)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: go)
     }
 
     /// the top half turns upright while the other person types, so they can take the phone and use the keyboard

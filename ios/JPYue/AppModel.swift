@@ -12,6 +12,8 @@ final class AppModel: ObservableObject {
     @Published var currentSummary = ""
     /// the other person (top half) is typing: show their half upright
     @Published var topTyping = false
+    /// bumped when both halves should show the newest line: app opened or back from background, back on the 翻譯 page
+    @Published var jumpToEnd = 0
     private var translating = false
     private var silenceTask: Task<Void, Never>?
     private var askedPermission = false
