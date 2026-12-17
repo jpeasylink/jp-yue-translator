@@ -4,6 +4,21 @@ import UIKit
 /// A text field that asks iOS for a keyboard in the given language (if that keyboard is added in iPhone settings).
 final class LangUITextField: UITextField {
     var lang: Lang = .ja
+    /// SwiftUI wants the keyboard up. A field asked before it is on screen can't take it (build 32: the ✏️ editor
+    /// opened with no keyboard), so it asks again once it is in a window.
+    var wantsFocus = false
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if wantsFocus && window != nil && !isFirstResponder {
+            DispatchQueue.main.async { [weak self] in _ = self?.becomeFirstResponder() }
+        }
+    }
+    func focusSoon(tries: Int = 6) {
+        guard wantsFocus, !isFirstResponder else { return }
+        if window != nil && becomeFirstResponder() { return }
+        guard tries > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.focusSoon(tries: tries - 1) }
+    }
     override var textInputMode: UITextInputMode? {
         let want: [String]
         switch lang {
@@ -54,8 +69,9 @@ struct LangField: UIViewRepresentable {
         if focused != c.lastFocused {
             c.lastFocused = focused
             let want = focused
+            f.wantsFocus = want
             DispatchQueue.main.async {
-                if want && !f.isFirstResponder { f.becomeFirstResponder() }
+                if want { f.focusSoon() }
                 if !want && f.isFirstResponder { f.resignFirstResponder() }
             }
         }
@@ -69,7 +85,7 @@ struct LangField: UIViewRepresentable {
         init(_ p: LangField) { parent = p }
         @objc func changed(_ f: UITextField) { parent.text = f.text ?? "" }
         func textFieldDidBeginEditing(_ f: UITextField) { lastFocused = true; if !parent.focused { parent.focused = true } }
-        func textFieldDidEndEditing(_ f: UITextField) { lastFocused = false; if parent.focused { parent.focused = false } }
+        func textFieldDidEndEditing(_ f: UITextField) { lastFocused = false; (f as? LangUITextField)?.wantsFocus = false; if parent.focused { parent.focused = false } }
         func textFieldShouldReturn(_ f: UITextField) -> Bool { parent.onSubmit(); return false }
     }
 }

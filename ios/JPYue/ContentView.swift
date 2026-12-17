@@ -61,10 +61,19 @@ struct ContentView: View {
         let typing = UIResponder.isTyping
         hideKeyboard()
         if typing {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { withAnimation { page = p } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { turn(to: p) }
         } else {
-            withAnimation { page = p }
+            turn(to: p)
         }
+    }
+
+    /// The page buttons only point at another page, so `page == p` means the page view and `page` fell out of
+    /// step (it still happens after the keyboard was up, build 32): step `page` off and back on so it moves.
+    private func turn(to p: Int) {
+        guard page == p else { withAnimation { page = p }; return }
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) { page = p == 0 ? 1 : p - 1 }
+        DispatchQueue.main.async { withAnimation { page = p } }
     }
 
     private func hideKeyboard() { UIApplication.shared.hideKeyboard() }
@@ -175,7 +184,9 @@ struct HalfView: View {
                             .frame(maxWidth: .infinity).padding(.top, 30)
                         }
                         ForEach(Array(model.history.enumerated()), id: \.element.id) { i, m in
-                            row(m, last: i == model.history.count - 1).id(m.id)
+                            row(m, last: i == model.history.count - 1)
+                                .overlay { if editing?.id == m.id { RoundedRectangle(cornerRadius: 16).stroke(accent, lineWidth: 2) } }
+                                .id(m.id)
                         }
                     }
                     .padding(.vertical, 4)
@@ -184,6 +195,9 @@ struct HalfView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: model.history) { _, h in
                     if let last = h.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+                }
+                .onChange(of: editing?.id) { _, id in
+                    if let id { withAnimation { proxy.scrollTo(id, anchor: .bottom) } }
                 }
                 .onChange(of: soft) { _, _ in
                     if let id = editing?.id { proxy.scrollTo(id, anchor: .bottom) }
@@ -199,7 +213,9 @@ struct HalfView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
             }
-            if soft == "edit", let m = editing { editor(m) } else { inputBar }
+            // the editor sits below the list, not inside it (build 32): in the list, the keyboard coming up
+            // shrank the list and the row with the field could scroll away, taking the keyboard with it
+            if let m = editing { editor(m) } else { inputBar }
             if let s = soft {
                 SoftKeyboard(lang: L, text: s == "edit" ? $editText : $input, accent: accent,
                              onDone: { if s == "edit" { saveEdit() } else { send() } },
@@ -388,9 +404,7 @@ struct HalfView: View {
     @ViewBuilder
     private func row(_ m: Msg, last: Bool) -> some View {
         let mine = m.from == side
-        if editing?.id == m.id && soft != "edit" {
-            editor(m)
-        } else if m.skipped == true {
+        if m.skipped == true {
             HStack(spacing: 6) {
                 Image(systemName: "ellipsis.bubble").font(.caption2)
                 Text("\(m.src)　" + L.t("（相槌・翻訳なし）", "（應聲，已略過）", "(acknowledgement, skipped)")).font(.caption)
