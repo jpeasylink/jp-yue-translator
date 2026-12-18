@@ -9,6 +9,8 @@ struct RubyText: UIViewRepresentable {
     let rb: [[String]]?
     var size: CGFloat = 16
     var color: UIColor = .label
+    /// show only the readings given (text that mixes Cantonese and Japanese: no device guesses on the Chinese) (build 35)
+    var onlyGiven = false
 
     /// room on each side for a reading wider than its kanji at the start or end of a line: the label is this much
     /// wider than the view on both sides, and the text is indented by it, so the reading is drawn, not cut off (build 28)
@@ -58,7 +60,7 @@ struct RubyText: UIViewRepresentable {
     /// a word with a reading (買取|価格) and then draw no reading over it at all.
     /// A word with a reading is never split; it moves to the next line whole.
     private func attributed(width: CGFloat?) -> NSAttributedString {
-        let anns = Furigana.annotations(text, rb)
+        let anns = onlyGiven ? Furigana.placed(text, rb) : Furigana.annotations(text, rb)
         // taller lines leave room above each line for the readings
         let ps = NSMutableParagraphStyle()
         ps.firstLineHeadIndent = pad

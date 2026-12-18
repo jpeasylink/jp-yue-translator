@@ -198,6 +198,7 @@ struct LearnView: View {
     @EnvironmentObject var model: AppModel
     var visible = true
     var onBack: () -> Void = {}
+    var onNext: () -> Void = {}
     @StateObject private var lm = LearnModel()
     @StateObject private var mic = PrepMic()
     @State private var topicText = ""
@@ -257,8 +258,9 @@ struct LearnView: View {
                         PageDots(page: 3)
                     }
                 }
-                if !lm.topic.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) { Button("換題目") { stopAll(); lm.reset() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if lm.topic.isEmpty { Button("課程 ›") { stopAll(); onNext() } }
+                    else { Button("換題目") { stopAll(); lm.reset() } }
                 }
             }
         }

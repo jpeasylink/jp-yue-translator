@@ -1,0 +1,559 @@
+import SwiftUI
+
+// MARK: 📚 日文課程 page (build 35)
+
+struct CourseView: View {
+    @EnvironmentObject var model: AppModel
+    var visible = true
+    var onBack: () -> Void = {}
+    @StateObject private var cm = CourseModel()
+    @State private var level = ""
+    @State private var path: [CourseRoute] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    top
+                    levelPicker
+                    levelHeader
+                    ForEach(Syllabus.lessons[shown] ?? []) { l in lessonRow(l) }
+                    NavigationLink(value: CourseRoute.about) {
+                        Text("ℹ️ 關於呢個課程／資料來源").font(.footnote).foregroundStyle(Theme.muted)
+                    }
+                    .padding(.top, 6)
+                }
+                .padding(16)
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("‹ 學日文") { model.speaker.stop(); onBack() } }
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 3) {
+                        Text("📚 日文課程").font(.headline)
+                        PageDots(page: 4)
+                    }
+                }
+            }
+            .navigationDestination(for: CourseRoute.self) { r in
+                switch r {
+                case .lesson(let id): if let l = Syllabus.lesson(id) { LessonView(lesson: l, cm: cm, path: $path).id(id) }
+                case .review: ReviewView(cm: cm)
+                case .test(let lv): LevelTestView(level: lv, cm: cm)
+                case .about: CourseAbout()
+                }
+            }
+        }
+        .onChange(of: visible) { _, v in if !v { model.speaker.stop() } }
+        .onAppear { if level.isEmpty { level = cm.progress.start } }
+    }
+
+    private var shown: String { level.isEmpty ? cm.progress.start : level }
+
+    private var top: some View {
+        VStack(spacing: 10) {
+            if let l = cm.continueLesson {
+                NavigationLink(value: CourseRoute.lesson(l.id)) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(cm.progress.last == nil ? "▶️ 開始學" : "▶️ 繼續上次").font(.headline)
+                            Text("\(l.level) 第\(l.n)課　\(l.title)").font(.subheadline).foregroundStyle(.white.opacity(0.85))
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                    }
+                    .padding(14)
+                    .background(Theme.accent(.jp), in: RoundedRectangle(cornerRadius: 14))
+                    .foregroundStyle(.white)
+                }
+            }
+            NavigationLink(value: CourseRoute.review) {
+                HStack {
+                    Text("🔁 溫習").font(.headline)
+                    Spacer()
+                    let n = cm.dueCards.count
+                    Text(cm.cards.isEmpty ? "學完一課就有得溫" : n == 0 ? "今日溫晒 👍（共 \(cm.cards.count) 張卡）" : "今日要溫 \(n) 張")
+                        .font(.subheadline).foregroundStyle(n > 0 ? Theme.warn : Theme.muted)
+                    Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
+                }
+                .padding(14)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
+                .foregroundStyle(.white)
+            }
+        }
+    }
+
+    private var levelPicker: some View {
+        HStack(spacing: 6) {
+            ForEach(Syllabus.levels, id: \.self) { lv in
+                Button { level = lv } label: {
+                    VStack(spacing: 4) {
+                        Text(lv).font(.subheadline.weight(.bold))
+                        ProgressView(value: cm.levelDone(lv)).tint(.green).frame(height: 3)
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(lv == shown ? Color.white.opacity(0.16) : Theme.card, in: RoundedRectangle(cornerRadius: 10))
+                    .foregroundStyle(.white)
+                }
+            }
+        }
+    }
+
+    private var levelHeader: some View {
+        let ls = Syllabus.lessons[shown] ?? []
+        let done = ls.filter { cm.progress.done[$0.id] != nil }.count
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(Syllabus.levelNote[shown] ?? "").font(.subheadline).foregroundStyle(Theme.muted)
+            Text("完成 \(done)／\(ls.count) 課" + (cm.progress.tests[shown].map { "　等級測驗最高 \($0)%" } ?? ""))
+                .font(.footnote).foregroundStyle(Theme.muted)
+            HStack(spacing: 8) {
+                if cm.progress.start != shown {
+                    Button("由 \(shown) 開始學") { cm.progress.start = shown; cm.progress.last = nil; cm.saveProgress() }
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 12).frame(height: 32)
+                        .background(Theme.card, in: Capsule())
+                } else {
+                    Text("✅ 由呢級開始").font(.footnote).foregroundStyle(Theme.muted)
+                }
+                Spacer()
+                NavigationLink(value: CourseRoute.test(shown)) {
+                    Text("📝 \(shown) 等級測驗").font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 12).frame(height: 32)
+                        .background(Theme.card, in: Capsule())
+                }
+            }
+            .foregroundStyle(.white)
+        }
+    }
+
+    private func lessonRow(_ l: CourseLesson) -> some View {
+        NavigationLink(value: CourseRoute.lesson(l.id)) {
+            HStack(alignment: .top, spacing: 10) {
+                Text("\(l.n)").font(.headline).frame(width: 28, height: 28)
+                    .background(cm.progress.done[l.id] != nil ? Color.green.opacity(0.35) : Color.white.opacity(0.08), in: Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(l.title).font(.body.weight(.semibold)).multilineTextAlignment(.leading)
+                    Text(l.grammar.joined(separator: "　")).font(.footnote).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                if let s = cm.progress.done[l.id] { Text("\(s)%").font(.footnote).foregroundStyle(.green) }
+                else if cm.content(l.id) != nil { Text("學緊").font(.footnote).foregroundStyle(Theme.warn) }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+            .foregroundStyle(.white)
+        }
+    }
+}
+
+enum CourseRoute: Hashable {
+    case lesson(String), review, test(String), about
+}
+
+// MARK: shared bits
+
+struct JaCard: View {
+    @EnvironmentObject var model: AppModel
+    let ja: String          // with readings
+    var yue: String = ""
+    var size: CGFloat = 19
+    var shadow: Bool = true
+    @StateObject private var mic = PrepMic()
+    @State private var said = ""
+
+    var body: some View {
+        let p = Furigana.parse(ja)
+        VStack(alignment: .leading, spacing: 6) {
+            RubyText(text: p.text, rb: p.pairs, size: size, color: .white)
+            if !yue.isEmpty { Text(yue).font(.subheadline).foregroundStyle(Theme.muted) }
+            Flow(spacing: 6) {
+                CourseChip(t: "▶️ 聽") { model.speaker.speak(p.text, side: .jp, lang: .ja) }
+                CourseChip(t: "🐢 慢讀") { model.speaker.speak(p.text, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
+                if shadow {
+                    CourseChip(t: mic.on == "s" ? "■ 講完撳我" : "🎤 跟住講", on: mic.on == "s") {
+                        said = "聽緊…（用日文講）"
+                        mic.toggle("s", locale: "ja-JP", raw: true, model: model) { s in
+                            guard !s.isEmpty else { said = "聽唔到，再試一次。"; return }
+                            let pc = Int((Prep.similarity(said: s, ja: p.text, readings: p.pairs) * 100).rounded())
+                            said = (pc >= 85 ? "👍 好準！" : pc >= 60 ? "🙂 唔錯，差少少。" : "💪 未夠準，聽多次再試。") + "（\(pc)%）聽到：\(s)"
+                        }
+                    }
+                }
+            }
+            if mic.on == "s", !mic.live.isEmpty { Text(mic.live).font(.footnote).foregroundStyle(.yellow) }
+            else if !said.isEmpty { Text(said).font(.footnote).foregroundStyle(Theme.warn) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onDisappear { mic.stop(model) }
+    }
+}
+
+struct CourseChip: View {
+    let t: String
+    var on = false
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(t).font(.footnote).padding(.horizontal, 10).frame(height: 32)
+                .background(on ? Color.yellow.opacity(0.85) : Color.white.opacity(0.08), in: Capsule())
+                .overlay(Capsule().stroke(Color.white.opacity(0.25)))
+                .foregroundStyle(on ? .black : .white)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: one lesson
+
+struct LessonView: View {
+    @EnvironmentObject var model: AppModel
+    let lesson: CourseLesson
+    @ObservedObject var cm: CourseModel
+    @Binding var path: [CourseRoute]
+    @State private var tab = 0
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("\(lesson.level) 第\(lesson.n)課　\(lesson.title)").font(.title3.weight(.bold))
+                Text("主題：\(lesson.theme)　文法：\(lesson.grammar.joined(separator: "、"))").font(.footnote).foregroundStyle(Theme.muted)
+                if let c = cm.content(lesson.id) {
+                    Picker("", selection: $tab) {
+                        Text("生字").tag(0); Text("文法").tag(1); Text("例句").tag(2); Text("練習").tag(3)
+                    }
+                    .pickerStyle(.segmented)
+                    switch tab {
+                    case 0: vocab(c)
+                    case 1: grammar(c)
+                    case 2: examples(c)
+                    default: QuizView(items: c.quiz, passage: "") { s in cm.finishQuiz(lesson.id, score: s) } next: { nextButton }
+                    }
+                } else {
+                    notYet
+                }
+                if !cm.msg.isEmpty { Text(cm.msg).font(.footnote).foregroundStyle(Theme.warn) }
+            }
+            .padding(16)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { cm.open(lesson); cm.msg = "" }
+        .onDisappear { model.speaker.stop() }
+        .onChange(of: tab) { _, _ in model.speaker.stop() }
+        .onAppear {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["COURSE_STUB"] == "1", cm.content(lesson.id) == nil { Task { await cm.generate(lesson) } }
+            #endif
+        }
+    }
+
+    private var notYet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("第一次開呢課，AI 老師會寫好生字、文法解釋、例句同練習，之後一直存喺部機，冇網都睇得。大約要 30 秒至 1 分鐘。")
+                .font(.subheadline).foregroundStyle(Theme.muted)
+            if cm.busy == lesson.id {
+                HStack(spacing: 8) { ProgressView(); Text("老師寫緊呢課…").foregroundStyle(Theme.muted) }
+            } else {
+                Button { Task { await cm.generate(lesson) } } label: {
+                    Text("開始呢課").font(.headline).frame(maxWidth: .infinity).frame(height: 48)
+                        .background(Theme.accent(.jp), in: Capsule()).foregroundStyle(.white)
+                }
+                .disabled(cm.busy != nil)
+            }
+        }
+    }
+
+    private func vocab(_ c: LessonContent) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(c.vocab.count) 個生字。撳 ▶️ 聽讀音，🎤 跟住講練發音。").font(.footnote).foregroundStyle(Theme.muted)
+            ForEach(c.vocab) { w in
+                VStack(alignment: .leading, spacing: 8) {
+                    let p = Furigana.parse(w.w)
+                    RubyText(text: p.text, rb: p.pairs, size: 26, color: .white)
+                    HStack(spacing: 8) {
+                        Text(w.yue).font(.body.weight(.semibold))
+                        if !w.pos.isEmpty { Text(w.pos).font(.caption).foregroundStyle(Theme.muted) }
+                        Spacer()
+                        CourseChip(t: "▶️ 個字") { model.speaker.speak(p.text, side: .jp, lang: .ja) }
+                    }
+                    Divider().overlay(Color.white.opacity(0.1))
+                    if !w.ex.ja.isEmpty { JaCard(ja: w.ex.ja, yue: w.ex.yue, size: 17) }
+                    else { JaCard(ja: w.w, size: 17) }
+                }
+                .padding(12)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+            }
+            if cm.busy == lesson.id + "+" {
+                HStack(spacing: 8) { ProgressView(); Text("加緊生字…").foregroundStyle(Theme.muted) }
+            } else {
+                Button("＋ 多 15 個生字") { Task { await cm.moreWords(lesson) } }
+                    .font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(height: 38)
+                    .background(Theme.card, in: Capsule()).foregroundStyle(.white)
+                    .disabled(cm.busy != nil)
+            }
+        }
+    }
+
+    private func grammar(_ c: LessonContent) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(c.grammar) { g in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(g.p).font(.title3.weight(.bold))
+                    if !g.meaning.isEmpty { Text(g.meaning).font(.body.weight(.semibold)).foregroundStyle(Theme.accent(.jp)) }
+                    if !g.form.isEmpty { Text("接續：\(g.form)").font(.subheadline).foregroundStyle(.white) }
+                    if !g.yue.isEmpty { Text(g.yue).font(.subheadline).foregroundStyle(Theme.muted) }
+                    if !g.mistake.isEmpty {
+                        Text("⚠️ 常見錯誤：\(g.mistake)").font(.footnote).foregroundStyle(Theme.warn)
+                    }
+                    ForEach(Array(g.ex.enumerated()), id: \.offset) { _, e in
+                        JaCard(ja: e.ja, yue: e.yue, size: 18).padding(.top, 4)
+                    }
+                }
+                .padding(12)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+    }
+
+    private func examples(_ c: LessonContent) -> some View {
+        let all = c.grammar.flatMap { g in g.ex.map { (g.p, $0) } } + c.vocab.compactMap { w in w.ex.ja.isEmpty ? nil : (w.id, w.ex) }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("全課 \(all.count) 句例句：聽、慢讀、跟住講。").font(.footnote).foregroundStyle(Theme.muted)
+            ForEach(Array(all.enumerated()), id: \.offset) { _, x in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(x.0).font(.caption).foregroundStyle(Theme.faint)
+                    JaCard(ja: x.1.ja, yue: x.1.yue, size: 18)
+                }
+                .padding(12)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+    }
+
+    @ViewBuilder private var nextButton: some View {
+        if let n = Syllabus.next(after: lesson.id) {
+            Button {
+                path.removeLast()
+                path.append(.lesson(n.id))
+            } label: {
+                Text("下一課：\(n.level) 第\(n.n)課 \(n.title) ›").font(.headline).frame(maxWidth: .infinity).frame(height: 46)
+                    .background(Theme.accent(.jp), in: Capsule()).foregroundStyle(.white)
+            }
+        }
+    }
+}
+
+// MARK: questions, one at a time
+
+struct QuizView<Next: View>: View {
+    @EnvironmentObject var model: AppModel
+    let items: [QuizItem]
+    var passage: String
+    var onDone: (Int) -> Void
+    @ViewBuilder var next: () -> Next
+    @State private var i = 0
+    @State private var picked: Int? = nil
+    @State private var right = 0
+    @State private var finished = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if items.isEmpty {
+                Text("呢度未有題目。").foregroundStyle(Theme.muted)
+            } else if finished {
+                let s = Int((Double(right) / Double(items.count) * 100).rounded())
+                Text("完成！答啱 \(right)／\(items.count)（\(s)%）").font(.title3.weight(.bold))
+                Text(s >= 70 ? "👍 好好，可以去下一課。" : "💪 溫多次文法同生字再試，會更穩陣。").foregroundStyle(Theme.muted)
+                HStack {
+                    Button("再做一次") { i = 0; picked = nil; right = 0; finished = false }
+                        .padding(.horizontal, 14).frame(height: 38).background(Theme.card, in: Capsule()).foregroundStyle(.white)
+                }
+                next()
+            } else {
+                let q = items[i]
+                Text("第 \(i + 1)／\(items.count) 題　" + kindName(q.kind)).font(.footnote).foregroundStyle(Theme.muted)
+                if q.kind == "read", !passage.isEmpty {
+                    JaCard(ja: passage, size: 17, shadow: false)
+                        .padding(12).background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+                }
+                if q.kind == "listen", let a = q.audio {
+                    Button { play(a) } label: {
+                        Label("再聽一次", systemImage: "speaker.wave.2.fill").padding(.horizontal, 14).frame(height: 40)
+                            .background(Theme.accent(.jp), in: Capsule()).foregroundStyle(.white)
+                    }
+                }
+                let p = Furigana.parse(q.q)
+                RubyText(text: p.text, rb: p.pairs, size: 20, color: .white, onlyGiven: true)
+                ForEach(Array(q.choices.enumerated()), id: \.offset) { k, c in
+                    Button { choose(k, q) } label: {
+                        HStack {
+                            Text(c).font(.body).multilineTextAlignment(.leading)
+                            Spacer()
+                            if picked != nil && k == q.answer { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                            else if picked == k { Image(systemName: "xmark.circle.fill").foregroundStyle(.red) }
+                        }
+                        .padding(12)
+                        .background(bg(k, q), in: RoundedRectangle(cornerRadius: 10))
+                        .foregroundStyle(.white)
+                    }
+                    .disabled(picked != nil)
+                }
+                if let pk = picked {
+                    Text((pk == q.answer ? "✅ 啱！" : "❌ 唔啱。") + q.why).font(.subheadline).foregroundStyle(pk == q.answer ? .green : Theme.warn)
+                    if q.kind == "listen", let a = q.audio { JaCard(ja: a, size: 17, shadow: false) }
+                    Button(i + 1 < items.count ? "下一題 ›" : "睇結果") {
+                        if i + 1 < items.count { i += 1; picked = nil; autoplay() } else {
+                            finished = true
+                            onDone(Int((Double(right) / Double(items.count) * 100).rounded()))
+                        }
+                    }
+                    .font(.headline).padding(.horizontal, 18).frame(height: 42)
+                    .background(Theme.accent(.jp), in: Capsule()).foregroundStyle(.white)
+                }
+            }
+        }
+        .onAppear { autoplay() }
+    }
+
+    private func kindName(_ k: String) -> String {
+        ["mc": "揀答案", "fill": "填空", "listen": "聽力", "read": "閱讀"][k] ?? ""
+    }
+    private func play(_ a: String) { model.speaker.speak(Furigana.parse(a).text, side: .jp, lang: .ja) }
+    private func autoplay() { if i < items.count, items[i].kind == "listen", let a = items[i].audio { play(a) } }
+    private func choose(_ k: Int, _ q: QuizItem) { picked = k; if k == q.answer { right += 1 } }
+    private func bg(_ k: Int, _ q: QuizItem) -> Color {
+        guard let p = picked else { return Theme.card }
+        if k == q.answer { return Color.green.opacity(0.25) }
+        if k == p { return Color.red.opacity(0.25) }
+        return Theme.card
+    }
+}
+
+// MARK: review
+
+struct ReviewView: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var cm: CourseModel
+    @State private var show = false
+    @State private var doneToday = 0
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let c = cm.dueCards.first {
+                    Text("今日仲有 \(cm.dueCards.count) 張　已溫 \(doneToday) 張").font(.footnote).foregroundStyle(Theme.muted)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(c.id.hasPrefix("g:") ? "文法" : "生字").font(.caption).foregroundStyle(Theme.faint)
+                        let p = Furigana.parse(c.front)
+                        // a word is shown without its reading first: try to read it
+                        RubyText(text: p.text, rb: show || c.id.hasPrefix("g:") ? p.pairs : [], size: 30, color: .white, onlyGiven: !show)
+                        if show {
+                            Text(c.back).font(.title3.weight(.semibold))
+                            if !c.extra.isEmpty { JaCard(ja: c.extra, size: 17) }
+                            if c.id.hasPrefix("w:") { CourseChip(t: "▶️ 聽個字") { model.speaker.speak(p.text, side: .jp, lang: .ja) } }
+                        }
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
+                    if show {
+                        HStack(spacing: 8) {
+                            gradeButton("😵 唔記得", 0, .red, c)
+                            gradeButton("🤔 勉強", 3, .orange, c)
+                            gradeButton("😎 好易", 5, .green, c)
+                        }
+                    } else {
+                        Button { show = true } label: {
+                            Text("顯示答案").font(.headline).frame(maxWidth: .infinity).frame(height: 48)
+                                .background(Theme.accent(.jp), in: Capsule()).foregroundStyle(.white)
+                        }
+                    }
+                } else {
+                    Text(cm.cards.isEmpty ? "未有卡。開一課，學完嘅生字同文法會自動加入溫習。" : "今日溫晒 👍 聽日再嚟。")
+                        .foregroundStyle(Theme.muted)
+                    if let n = cm.cards.map(\.due).min(), !cm.cards.isEmpty {
+                        Text("下一張：\(n.formatted(date: .abbreviated, time: .shortened))").font(.footnote).foregroundStyle(Theme.faint)
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .navigationTitle("🔁 溫習")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func gradeButton(_ t: String, _ g: Int, _ color: Color, _ c: SRSCard) -> some View {
+        Button { cm.grade(c.id, g); show = false; doneToday += 1 } label: {
+            Text(t).font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity).frame(height: 46)
+                .background(color.opacity(0.3), in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(.white)
+        }
+    }
+}
+
+// MARK: end-of-level test
+
+struct LevelTestView: View {
+    let level: String
+    @ObservedObject var cm: CourseModel
+    @State private var run = UUID()
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("\(level) 等級測驗").font(.title3.weight(.bold))
+                Text("生字、文法、閱讀、聽力。70% 或以上當合格。唔合格都可以繼續學下一級。").font(.footnote).foregroundStyle(Theme.muted)
+                if let t = cm.test(level) {
+                    QuizView(items: t.items, passage: t.passage) { s in cm.finishTest(level, score: s) } next: {
+                        Button("換過一份新測驗") { Task { await cm.newTest(level); run = UUID() } }
+                            .padding(.horizontal, 14).frame(height: 38).background(Theme.card, in: Capsule()).foregroundStyle(.white)
+                    }
+                    .id(run)
+                } else if cm.busy == "test-" + level {
+                    HStack(spacing: 8) { ProgressView(); Text("老師出緊題…").foregroundStyle(Theme.muted) }
+                } else {
+                    let learnt = (Syllabus.lessons[level] ?? []).filter { cm.content($0.id) != nil }.count
+                    Text(learnt == 0 ? "你未開過呢級嘅課，都可以直接考，試下自己程度。" : "會用你學過嘅 \(learnt) 課生字同成級文法出題。")
+                        .font(.subheadline).foregroundStyle(Theme.muted)
+                    Button { Task { await cm.makeTest(level) } } label: {
+                        Text("開始測驗").font(.headline).frame(maxWidth: .infinity).frame(height: 48)
+                            .background(Theme.accent(.jp), in: Capsule()).foregroundStyle(.white)
+                    }
+                    .disabled(cm.busy != nil)
+                }
+                if !cm.msg.isEmpty { Text(cm.msg).font(.footnote).foregroundStyle(Theme.warn) }
+            }
+            .padding(16)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            cm.msg = ""
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["COURSE_STUB"] == "1", cm.test(level) == nil { Task { await cm.makeTest(level) } }
+            #endif
+        }
+    }
+}
+
+struct CourseAbout: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("關於呢個課程").font(.title3.weight(.bold))
+                Text("""
+                • 課程分 N5 → N4 → N3 → N2 → N1 五級，每級分課，每課有生字、文法、例句同練習，後面嘅課會用返前面學過嘅嘢。
+                • 日本語能力試（JLPT）自 2010 年起冇公佈官方生字同文法表，所以每級內容係大約程度。
+                • 課程大綱（課題同文法點名稱）係按一般公開嘅日文文法知識自己編排，冇抄任何教科書。
+                • 每課嘅生字、解釋、例句同練習，係第一次開嗰課時由 AI（Claude，用你喺設定入嘅 API key）寫，之後存喺部機，唔會再變，冇網都睇得。AI 寫嘅內容可能有錯，有懷疑請再查字典。
+                • 所有學習記錄（進度、分數、溫習卡）只存喺部機，跟 iPhone 備份走，app 唔會自己刪。
+                """).font(.subheadline).foregroundStyle(Theme.muted)
+            }
+            .padding(16)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+    }
+}
