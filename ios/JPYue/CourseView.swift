@@ -229,7 +229,8 @@ struct LessonView: View {
                     case 0: vocab(c)
                     case 1: grammar(c)
                     case 2: examples(c)
-                    default: QuizView(items: c.quiz, passage: "") { s in cm.finishQuiz(lesson.id, score: s); cm.learnt(lesson) } next: { nextButton }
+                    default:
+                        PracticeView(cm: cm, scope: lesson.id, bank: c.quiz, size: 10) { s in cm.finishQuiz(lesson.id, score: s); cm.learnt(lesson) } next: { nextButton }
                     }
                 } else {
                     notYet
@@ -352,6 +353,7 @@ struct QuizView<Next: View>: View {
     @EnvironmentObject var model: AppModel
     let items: [QuizItem]
     var passage: String
+    var onAnswer: (QuizItem, Bool) -> Void = { _, _ in }
     var onDone: (Int) -> Void
     @ViewBuilder var next: () -> Next
     @State private var i = 0
@@ -367,10 +369,6 @@ struct QuizView<Next: View>: View {
                 let s = Int((Double(right) / Double(items.count) * 100).rounded())
                 Text("完成！答啱 \(right)／\(items.count)（\(s)%）").font(.title3.weight(.bold))
                 Text(s >= 70 ? "👍 好好，可以去下一課。" : "💪 溫多次文法同生字再試，會更穩陣。").foregroundStyle(Theme.muted)
-                HStack {
-                    Button("再做一次") { i = 0; picked = nil; right = 0; finished = false }
-                        .padding(.horizontal, 14).frame(height: 38).background(Theme.card, in: Capsule()).foregroundStyle(.white)
-                }
                 next()
             } else {
                 let q = items[i]
@@ -389,6 +387,10 @@ struct QuizView<Next: View>: View {
                 let hide = q.rq && picked == nil
                 let p = Furigana.parse(q.q)
                 RubyText(text: p.text, rb: hide ? [] : p.pairs, size: 20, color: .white, onlyGiven: true)
+                if q.kind == "order" {
+                    OrderQuestion(q: q, answered: picked != nil) { ok in choose(ok ? q.answer : -1, q) }
+                        .id(i)
+                }
                 ForEach(Array(q.choices.enumerated()), id: \.offset) { k, c in
                     Button { choose(k, q) } label: {
                         HStack {
@@ -413,6 +415,14 @@ struct QuizView<Next: View>: View {
                         .padding(12)
                         .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
                     }
+                    if q.kind == "order" {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("正確句子").font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
+                            JaCard(ja: q.parts.joined(), yue: q.audioYue ?? "", size: 19, shadow: true)
+                        }
+                        .padding(12)
+                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+                    }
                     MixedText(s: (pk == q.answer ? "✅ 啱！" : "❌ 唔啱。") + q.why, size: 15, color: pk == q.answer ? .systemGreen : UIColor(Theme.warn))
                     Button(i + 1 < items.count ? "下一題 ›" : "睇結果") {
                         if i + 1 < items.count { i += 1; picked = nil; autoplay() } else {
@@ -429,11 +439,15 @@ struct QuizView<Next: View>: View {
     }
 
     private func kindName(_ k: String) -> String {
-        ["mc": "揀答案", "fill": "填空", "listen": "聽力", "read": "閱讀"][k] ?? ""
+        ["mc": "揀答案", "fill": "填空", "listen": "聽力", "read": "閱讀", "order": "排句子"][k] ?? ""
     }
     private func play(_ a: String) { model.speaker.speak(Furigana.parse(a).text, side: .jp, lang: .ja) }
     private func autoplay() { if i < items.count, items[i].kind == "listen", let a = items[i].audio { play(a) } }
-    private func choose(_ k: Int, _ q: QuizItem) { picked = k; if k == q.answer { right += 1 } }
+    private func choose(_ k: Int, _ q: QuizItem) {
+        picked = k
+        if k == q.answer { right += 1 }
+        onAnswer(q, k == q.answer)
+    }
     private func bg(_ k: Int, _ q: QuizItem) -> Color {
         guard let p = picked else { return Theme.card }
         if k == q.answer { return Color.green.opacity(0.25) }
@@ -517,7 +531,7 @@ struct LevelTestView: View {
                 Text("\(level) 等級測驗").font(.title3.weight(.bold))
                 Text("生字、文法、閱讀、聽力。70% 或以上當合格。唔合格都可以繼續學下一級。").font(.footnote).foregroundStyle(Theme.muted)
                 if let t = cm.test(level) {
-                    QuizView(items: t.items, passage: t.passage) { s in cm.finishTest(level, score: s) } next: {
+                    PracticeView(cm: cm, scope: "test-" + level, bank: t.items, passage: t.passage, size: 20, test: true) { s in cm.finishTest(level, score: s) } next: {
                         Button("叫 AI 出一份新測驗") { Task { await cm.newTest(level); run = UUID() } }
                             .padding(.horizontal, 14).frame(height: 38).background(Theme.card, in: Capsule()).foregroundStyle(.white)
                     }
@@ -581,6 +595,151 @@ struct MixedText: View {
             RubyText(text: p.text, rb: p.pairs, size: size, color: color, onlyGiven: true)
         } else {
             Text(s).font(.system(size: size)).foregroundStyle(Color(color))
+        }
+    }
+}
+
+
+// MARK: practice sessions (build 40)
+
+/// Picks what to practise from a lesson's (or level test's) question bank: 10 at random — the ones answered wrong
+/// before come up more often — or all of them, or only the ones still answered wrong. Every time the questions come
+/// in a new order with the options shuffled.
+struct PracticeView<Next: View>: View {
+    @ObservedObject var cm: CourseModel
+    let scope: String
+    let bank: [QuizItem]
+    var passage = ""
+    var size = 10
+    /// a level test: always has 4 reading questions on the passage
+    var test = false
+    var onDone: (Int) -> Void
+    @ViewBuilder var next: () -> Next
+    @State private var session: [QuizItem]? = nil
+    @State private var run = UUID()
+
+    private var wrong: [QuizItem] { bank.filter { cm.missCount(scope, $0) > 0 } }
+
+    var body: some View {
+        if let s = session {
+            QuizView(items: s, passage: passage, onAnswer: { q, ok in cm.record(scope, q, right: ok) }, onDone: onDone) {
+                HStack(spacing: 10) {
+                    chip("🎲 再嚟 \(min(size, bank.count)) 題") { start(random()) }
+                    chip("揀其他") { session = nil }
+                }
+                next()
+            }
+            .id(run)
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("題庫有 \(bank.count) 題。每次隨機抽，次序同答案位置都會打亂；答錯過嘅會多啲出。")
+                    .font(.footnote).foregroundStyle(Theme.muted)
+                big("🎲 隨機 \(min(size, bank.count)) 題", Theme.accent(.jp)) { start(random()) }
+                big("📋 全部做晒（\(bank.count) 題）", Theme.card) { start(allInOrder()) }
+                let w = wrong
+                if !w.isEmpty { big("❌ 只做答錯過嘅（\(w.count) 題）", Theme.card) { start(w.shuffled()) } }
+            }
+        }
+    }
+
+    private func random() -> [QuizItem] {
+        let miss = { (q: QuizItem) in cm.missCount(scope, q) }
+        if test {
+            let reads = bank.filter { $0.kind == "read" }, rest = bank.filter { $0.kind != "read" }
+            let r = Practice.draw(reads, n: 4, misses: miss)
+            return Practice.draw(rest, n: size - r.count, misses: miss).shuffled() + r
+        }
+        return Practice.draw(bank, n: size, misses: miss).shuffled()
+    }
+    private func allInOrder() -> [QuizItem] {
+        #if DEBUG
+        // simulator check: COURSE_ORDER_FIRST=1 puts the sentence-order questions first
+        if ProcessInfo.processInfo.environment["COURSE_ORDER_FIRST"] != nil {
+            return bank.filter { $0.kind == "order" } + bank.filter { $0.kind != "order" }
+        }
+        #endif
+        return bank.shuffled()
+    }
+    private func start(_ items: [QuizItem]) { session = items.map { $0.shuffled() }; run = UUID() }
+
+    private func big(_ t: String, _ c: Color, _ a: @escaping () -> Void) -> some View {
+        Button(action: a) {
+            Text(t).font(.headline).frame(maxWidth: .infinity).frame(height: 48)
+                .background(c, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(.white)
+        }
+    }
+    private func chip(_ t: String, _ a: @escaping () -> Void) -> some View {
+        Button(t, action: a).padding(.horizontal, 14).frame(height: 38).background(Theme.card, in: Capsule()).foregroundStyle(.white)
+    }
+}
+
+/// Put the pieces of a sentence in order: tap a piece to add it, tap it again in the answer to take it back.
+struct OrderQuestion: View {
+    let q: QuizItem
+    let answered: Bool
+    var onCheck: (Bool) -> Void
+    @State private var pool: [Int] = []     // indexes into q.parts, shuffled
+    @State private var chosen: [Int] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            FlowRow(items: chosen, empty: "撳下面嘅字，排成一句") { k in
+                if !answered { chosen.removeAll { $0 == k } }
+            }
+            .padding(10).frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)
+            .background(Theme.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+            if !answered {
+                FlowRow(items: pool.filter { !chosen.contains($0) }, empty: "") { k in chosen.append(k) }
+                Button("對答案") { check() }
+                    .font(.headline).padding(.horizontal, 18).frame(height: 42)
+                    .background(chosen.count == q.parts.count ? Theme.accent(.jp) : Theme.card, in: Capsule()).foregroundStyle(.white)
+                    .disabled(chosen.count != q.parts.count)
+            }
+        }
+        .onAppear { if pool.isEmpty { pool = Array(q.parts.indices).shuffled() } }
+    }
+
+    private func check() {
+        // pieces that read the same are interchangeable
+        let made = chosen.map { Furigana.parse(q.parts[$0]).text }.joined()
+        onCheck(made == q.parts.map { Furigana.parse($0).text }.joined())
+    }
+
+    private func FlowRow(items: [Int], empty: String, tap: @escaping (Int) -> Void) -> some View {
+        WrapLayout(spacing: 8) {
+            if items.isEmpty && !empty.isEmpty { Text(empty).font(.footnote).foregroundStyle(Theme.muted) }
+            ForEach(items, id: \.self) { k in
+                Button { tap(k) } label: {
+                    MixedText(s: q.parts[k], size: 18)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+/// lays its children out left to right, wrapping onto new lines
+struct WrapLayout: Layout {
+    var spacing: CGFloat = 8
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = proposal.width ?? 300
+        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, maxX: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0 && x + s.width > w { x = 0; y += line + spacing; line = 0 }
+            x += s.width + spacing; line = max(line, s.height); maxX = max(maxX, x)
+        }
+        return CGSize(width: min(w, maxX), height: y + line)
+    }
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = b.minX, y = b.minY, line: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > b.minX && x + s.width > b.maxX { x = b.minX; y += line + spacing; line = 0 }
+            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+            x += s.width + spacing; line = max(line, s.height)
         }
     }
 }

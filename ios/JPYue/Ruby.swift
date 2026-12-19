@@ -48,6 +48,15 @@ struct RubyText: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: Box, context: Context) -> CGSize? {
+        // asked for its natural size (a tile in a wrapping row, build 40): one line, as wide as the text
+        if proposal.width == nil {
+            uiView.pad = pad
+            uiView.label.attributedText = attributed(width: nil)
+            let s = uiView.label.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
+            let w = max(1, ceil(s.width) - pad + 2)
+            context.coordinator.width = w
+            return CGSize(width: w, height: ceil(s.height))
+        }
         let w = proposal.width ?? 320
         context.coordinator.width = w
         uiView.pad = pad

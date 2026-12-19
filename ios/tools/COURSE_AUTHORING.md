@@ -110,3 +110,41 @@ Learners must see readings on **all Japanese** in exercises, not only in example
   漢字點寫？」 with kanji options): still write all readings in the data, and add `"rq": true` to the item.
   The app hides every reading of that item until the learner answers, then shows them.
   (For "which kanji is がくせい", the kanji options carry readings too; they are hidden until answered.)
+
+## Exercise banks (build 40)
+
+The app no longer shows a fixed 8-question quiz. Each lesson's `quiz` is a **bank of 30–40 items**; a practice
+session draws 10 at random (mistakes come up more often), shuffles question order **and option positions**, and
+the learner can also do all of them or only the ones they got wrong. So:
+
+- **Never rely on option position** ("以上皆是", "A同B都啱", "唔係上面任何一個" are forbidden), and every item must
+  make sense on its own, in any order, without the item before it.
+- **Exactly one correct answer**, and wrong options that are plausible for a learner (same word class, same
+  conjugation form, similar meaning or similar reading) but clearly wrong to a teacher.
+- Keep the existing items (fix them only if wrong) and add new ones. Aim for ~32 per lesson:
+
+| kind | how many | what |
+|---|---|---|
+| `mc` | 10–12 | vocab: 「「X[よみ]」係咩意思？」 (Cantonese options) and 「「Cantonese」日文係邊個？」 (Japanese options with readings) |
+| `mc` + `"rq": true` | 3–4 | reading: 「「学生」點讀？」 with 4 hiragana options (`q` still carries 学生[がくせい]; the app hides readings until answered), or 「「がくせい」漢字點寫？」 with kanji options carrying readings |
+| `fill` | 7–9 | grammar/particles/conjugation in a Japanese sentence with ＿＿; tag with `"g": "<grammar p exactly as in the lesson>"` |
+| `listen` | 4–6 | `audio` (Japanese with readings) + `audioYue` (its Cantonese) + q 「佢講咩？」/a question; Cantonese options |
+| `order` | 3–5 | put a sentence in order, see below; tag `g` when it practises a grammar point |
+
+- **Every vocab word of the lesson must appear in at least one item** (in `q`, `choices`, `audio` or `parts`;
+  a conjugated form is fine). The validator checks this.
+- **Every grammar point needs ≥3 items tagged `"g"`** (fill or order, or mc/listen that really test it).
+- No two items may ask the same thing.
+
+`order` item:
+```json
+{"kind": "order", "q": "排好呢句：「我聽日去東京。」", "parts": ["明日[あした]", "東京[とうきょう]", "へ", "行[い]きます"],
+ "answer": 0, "choices": [], "audioYue": "我聽日去東京。", "g": "〜へ／に 行きます", "why": "時間＋地方＋へ＋行きます。"}
+```
+`parts` are in the **correct** order (the app shuffles them), 3–8 pieces, no two pieces the same, each piece with
+readings; choose pieces so that **only one order** is natural Japanese (don't split where two orders both work,
+e.g. two time/place phrases that can swap — merge them into one piece instead). `audioYue` = the Cantonese meaning.
+
+**Level tests:** `items` is a bank of **60–100** (keep the 20 there): ≥15 mc, ≥15 fill, ≥10 listen (with audioYue),
+≥6 `read` on the `passage` (a test draws 4 read + 16 others). You may lengthen the passage so it supports the extra
+read questions (keep the existing read questions correct). Test items cover the whole level's vocab and grammar.

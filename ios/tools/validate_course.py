@@ -94,10 +94,38 @@ def check_mixed(where, s, field, whole_word=False):
         if w in JA_WORDS:
             warn(where, f"{field} 「{w}」 is a course word with no readings (fine only if it is Cantonese here)")
 
+def check_order(where, q):
+    """order: put the pieces of a Japanese sentence in order (build 40)"""
+    parts = q.get("parts", [])
+    if not 3 <= len(parts) <= 8: err(where, f"order item needs 3-8 parts: {parts}")
+    if q.get("choices"): err(where, f"order item has choices: {q.get('q')}")
+    if q.get("answer", 0) != 0: err(where, f"order item answer must be 0: {q.get('q')}")
+    if q.get("audio"): err(where, f"order item has audio: {q.get('q')}")
+    if len(set(plain(x) for x in parts)) != len(parts): err(where, f"order item has repeated pieces: {parts}")
+    for x in parts:
+        if not x.strip(): err(where, f"order item has an empty piece: {parts}")
+        check_ja(where, x, "order part")
+    check_ja(where, "".join(parts), "order sentence")
+    if not str(q.get("audioYue") or "").strip(): err(where, f"order item without audioYue (meaning of the sentence): {parts}")
+    elif BR.search(q["audioYue"]): err(where, f"audioYue has [brackets]: {q['audioYue']}")
+    check_mixed(where, q.get("q", ""), "q")
+    check_mixed(where, q.get("why", ""), "why")
+
+def stem(w):
+    """the part of a headword that stays when it is conjugated: 食べる→食べ, 行く→行, 高い→高, 静か→静か"""
+    w = plain(w).lstrip("〜").replace("（", "(").split("(")[0].strip()
+    for suf in ("する", "な", "に", "だ"):
+        if w.endswith(suf) and len(w) > len(suf) + 1: w = w[: -len(suf)]
+    if len(w) > 1 and w[-1] in "うくぐすつぬぶむるい": w = w[:-1]
+    return w
+
 def check_quiz_item(where, q, japanese_q):
     for k in ("q", "why"):
         if not str(q.get(k, "")).strip(): err(where, f"quiz {k} empty")
     ch = q.get("choices", [])
+    if q.get("kind") == "order":
+        check_order(where, q); return
+    if q.get("parts"): err(where, f"only order items have parts: {q.get('q')}")
     if len(ch) != 4: err(where, f"quiz needs 4 choices: {q.get('q')}")
     if len(set(c.strip() for c in ch)) != len(ch): err(where, f"quiz choices repeat: {ch}")
     if any(not c.strip() for c in ch): err(where, f"quiz choice empty: {ch}")
@@ -167,11 +195,28 @@ def lesson(lv, sk, seen):
             check_yue(where, e.get("yue", ""), f"grammar {x.get('p')} ex yue")
     qz = c.get("quiz", [])
     kinds = collections.Counter(q.get("kind") for q in qz)
-    if len(qz) != 8 or kinds != {"mc": 3, "fill": 3, "listen": 2}:
-        err(where, f"quiz should be 3 mc + 3 fill + 2 listen, got {dict(kinds)}")
+    # build 40: a bank of 30-40 practice items; 10 are drawn at random each time
+    if not 30 <= len(qz) <= 40: err(where, f"quiz bank should have 30-40 items, has {len(qz)}")
+    if "read" in kinds: err(where, "lessons have no passage: a reading question is kind mc with rq true")
+    need = {"mc": 8, "fill": 6, "listen": 4, "order": 3}
+    for k, n in need.items():
+        if kinds.get(k, 0) < n: err(where, f"quiz bank needs at least {n} {k} items, has {kinds.get(k, 0)}")
+    if sum(1 for q in qz if q.get("rq")) < 3: err(where, "quiz bank needs at least 3 reading questions (rq)")
     for q in qz: check_quiz_item(where, q, False)
-    ans = collections.Counter(q.get("answer") for q in qz)
-    if ans and max(ans.values()) > 4: warn(where, f"answers bunched: {dict(ans)}")
+    keys = [q.get("kind", "") + plain(q.get("q", "")) + plain(q.get("audio") or "") + "".join(q.get("parts", [])) for q in qz]
+    for k, n in collections.Counter(keys).items():
+        if n > 1: err(where, f"same question twice: {k[:40]}")
+    for x in c.get("grammar", []):
+        n = sum(1 for q in qz if q.get("g") == x.get("p"))
+        if n < 3: err(where, f"grammar {x.get('p')} is practised by {n} items (tag them with \"g\"; need 3)")
+    for q in qz:
+        if q.get("g") is not None and q["g"] not in [x.get("p") for x in c.get("grammar", [])]:
+            err(where, f"item g {q['g']!r} is not a grammar point of this lesson")
+    text = plain(" ".join(str(q.get(k) or "") for q in qz for k in ("q", "audio")) + " ".join(x for q in qz for x in q.get("choices", []) + q.get("parts", [])))
+    for w in c.get("vocab", []):
+        if stem(w.get("w", "")) not in text: err(where, f"word {plain(w.get('w',''))} is not in any exercise (q, choices, audio or parts)")
+    ans = collections.Counter(q.get("answer") for q in qz if q.get("kind") != "order")
+    if ans and max(ans.values()) > max(4, 0.4 * sum(ans.values())): warn(where, f"answers bunched: {dict(ans)}")
     return c
 
 def test(lv):
@@ -183,9 +228,44 @@ def test(lv):
     check_ja(where, t.get("passage", ""), "passage")
     items = t.get("items", [])
     kinds = collections.Counter(q.get("kind") for q in items)
-    if len(items) != 20 or kinds != {"mc": 6, "fill": 6, "read": 4, "listen": 4}:
-        err(where, f"test should be 6 mc + 6 fill + 4 read + 4 listen, got {dict(kinds)}")
+    # build 40: a bank of 60-100; each test draws 4 reading questions on the passage and 16 others
+    if not 60 <= len(items) <= 100: err(where, f"test bank should have 60-100 items, has {len(items)}")
+    need = {"mc": 15, "fill": 15, "read": 6, "listen": 10}
+    for k, n in need.items():
+        if kinds.get(k, 0) < n: err(where, f"test bank needs at least {n} {k} items, has {kinds.get(k, 0)}")
     for q in items: check_quiz_item(where, q, False)
+
+def span_check(lv):
+    """In Cantonese text with Japanese inside, a reading sits over the whole kanji run before its [..]. If the run
+    starts with Cantonese (蝕本係赤字[あかじ]), the reading would cover 蝕本係 too: the Japanese must be set apart (「赤字[あかじ]」).
+    Caught when the run is not a pair the course uses in Japanese, but its end is."""
+    RUN = re.compile(r"([\u3400-\u9fff々ヶ]+)\[([^\]]*)\]")
+    known = set()
+    files = [f for f in os.listdir(DATA) if f.endswith(".json")]
+    def walk(v, acc):
+        if isinstance(v, str): acc.append(v)
+        elif isinstance(v, list): [walk(x, acc) for x in v]
+        elif isinstance(v, dict): [walk(x, acc) for x in v.values()]
+    mixed = []
+    for f in files:
+        d = json.load(open(os.path.join(DATA, f), encoding="utf-8"))
+        acc = []
+        for w in d.get("vocab", []): acc += [w.get("w", ""), str(w.get("ex", ""))]
+        walk(d.get("grammar", []), acc)
+        walk(d.get("passage", ""), acc)
+        for q in d.get("quiz", []) + d.get("items", []):
+            acc.append(q.get("audio") or ""); acc += q.get("parts", [])
+            if q.get("kind") == "fill": acc.append(q.get("q", ""))
+            if f.startswith(f"course-{lv}-") or f == f"course-test-{lv}.json":
+                mixed += [(f, q.get("q", "")), (f, q.get("why", ""))] + [(f, c) for c in q.get("choices", [])]
+        for t in acc:
+            for m in RUN.finditer(t): known.add(m.group(1) + "|" + m.group(2))
+    for f, t in mixed:
+        for m in RUN.finditer(t):
+            run, r = m.group(1), m.group(2)
+            if run + "|" + r in known: continue
+            if any(run[k:] + "|" + r in known for k in range(1, len(run))):
+                err(f.replace("course-", "").replace(".json", ""), f"reading 「{r}」 would sit over Cantonese too: {run}[{r}] — put the Japanese in 「」: {t[:50]}")
 
 def main():
     levels = sys.argv[1:] or [lv for lv in SKEL if any(f.startswith(f"course-{lv}-") for f in os.listdir(DATA))]
@@ -211,6 +291,7 @@ def main():
             if c: nw += len(c["vocab"]); ng += len(c["grammar"]); nq += len(c["quiz"])
         test(lv)
         counts[lv] = (len(SKEL[lv]), nw, ng, nq)
+        span_check(lv)
     for w in warnings: print("warn ", w)
     for e in errors: print("ERROR", e)
     for lv, (l, w, g, q) in counts.items(): print(f"{lv}: {l} lessons, {w} words, {g} grammar points, {q} exercises")

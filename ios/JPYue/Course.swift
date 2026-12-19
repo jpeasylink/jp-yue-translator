@@ -159,7 +159,7 @@ struct CourseGrammar: Codable, Hashable, Identifiable {
 }
 
 struct QuizItem: Codable, Hashable, Identifiable {
-    var kind: String = "mc"     // mc, fill, listen, read
+    var kind: String = "mc"     // mc, fill, listen, read, order (put the pieces of a sentence in order)
     var q: String = ""          // may hold Japanese with readings
     var audio: String? = nil    // listen: what is read out
     var choices: [String] = []
@@ -169,7 +169,39 @@ struct QuizItem: Codable, Hashable, Identifiable {
     var rq: Bool = false
     /// listening: the Cantonese meaning of what is read out, shown after answering
     var audioYue: String? = nil
-    var id: String { kind + q + (audio ?? "") + choices.joined() }
+    /// order: the sentence in pieces, in the right order (each piece may carry readings)
+    var parts: [String] = []
+    /// the grammar point it practises (as in the syllabus), if any
+    var g: String? = nil
+    /// set on a copy whose options were shuffled: the id of the item as written, to remember mistakes by
+    var base: String? = nil
+    var id: String { kind + q + (audio ?? "") + choices.joined() + parts.joined() }
+    var key: String { base ?? id }
+
+    /// a copy with the options in a new random order (build 40)
+    func shuffled() -> QuizItem {
+        var c = self
+        c.base = id
+        if kind != "order", choices.count > 1, choices.indices.contains(answer) {
+            let perm = Array(choices.indices).shuffled()
+            c.choices = perm.map { choices[$0] }
+            c.answer = perm.firstIndex(of: answer) ?? answer
+        }
+        return c
+    }
+}
+
+/// which questions a practice session asks (build 40)
+enum Practice {
+    /// n items, at random without repeats; one answered wrong before is likelier to come up
+    static func draw(_ items: [QuizItem], n: Int, misses: (QuizItem) -> Int) -> [QuizItem] {
+        // weighted sampling without replacement: keep the n largest u^(1/w)
+        items.map { q -> (Double, QuizItem) in
+            let w = 1.0 + 3.0 * Double(min(misses(q), 3))
+            return (pow(Double.random(in: 0.0001...1), 1 / w), q)
+        }
+        .sorted { $0.0 > $1.0 }.prefix(n).map { $0.1 }
+    }
 }
 
 struct LessonContent: Codable, Hashable {
@@ -473,6 +505,16 @@ final class CourseModel: ObservableObject {
         if tests[level] == nil { objectWillChange.send() }
     }
 
+    // MARK: mistakes, to ask those again (build 40). scope: lesson id or "test-N5"; value: times wrong, less one per right answer
+    private(set) var misses: [String: Int] = CourseStore.read("misses.json", [String: Int].self) ?? [:]
+    func missCount(_ scope: String, _ q: QuizItem) -> Int { misses[scope + "|" + q.key] ?? 0 }
+    func record(_ scope: String, _ q: QuizItem, right: Bool) {
+        let k = scope + "|" + q.key
+        let n = (misses[k] ?? 0) + (right ? -1 : 1)
+        misses[k] = n > 0 ? n : nil
+        CourseStore.write(misses, "misses.json")
+    }
+
     func finishQuiz(_ id: String, score: Int) {
         progress.done[id] = max(progress.done[id] ?? 0, score)
         saveProgress()
@@ -573,11 +615,12 @@ extension CourseGrammar {
 }
 
 extension QuizItem {
-    enum CodingKeys: String, CodingKey { case kind, q, audio, choices, answer, why, rq, audioYue }
+    enum CodingKeys: String, CodingKey { case kind, q, audio, choices, answer, why, rq, audioYue, parts, g }
     init(from dec: Decoder) throws {
         let c = try dec.container(keyedBy: CodingKeys.self)
         kind = c.v(.kind, "mc"); q = c.v(.q, ""); audio = c.v(.audio, nil as String?)
         choices = c.v(.choices, []); answer = c.v(.answer, -1); why = c.v(.why, ""); rq = c.v(.rq, false); audioYue = c.v(.audioYue, nil as String?)
+        parts = c.v(.parts, []); g = c.v(.g, nil as String?)
     }
 }
 
