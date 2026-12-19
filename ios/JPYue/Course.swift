@@ -110,16 +110,22 @@ enum Syllabus {
         ],
     ]
 
-    static let lessons: [String: [CourseLesson]] = {
+    /// in the user's language (國語: zh-titles.json, build 46); worked out again when it changes
+    static var lessons: [String: [CourseLesson]] {
+        let key = Me.lang.rawValue + (Me.hans ? "s" : "")
+        if let c = cache, c.key == key { return c.lessons }
         var out: [String: [CourseLesson]] = [:]
         for (lv, rows) in raw {
             out[lv] = rows.enumerated().map { i, r in
                 let p = r.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-                return CourseLesson(level: lv, n: i + 1, title: p[0], theme: p[1], grammar: p[2].split(separator: ";").map(String.init))
+                return CourseLesson(level: lv, n: i + 1, title: CourseZh.label(p[0]), theme: CourseZh.label(p[1]),
+                                    grammar: p[2].split(separator: ";").map { CourseZh.label(String($0)) })
             }
         }
+        cache = (key, out)
         return out
-    }()
+    }
+    nonisolated(unsafe) private static var cache: (key: String, lessons: [String: [CourseLesson]])?
 
     static var all: [CourseLesson] { levels.flatMap { lessons[$0] ?? [] } }
     static func lesson(_ id: String) -> CourseLesson? { all.first { $0.id == id } }
@@ -393,7 +399,7 @@ final class CourseModel: ObservableObject {
     static func bundled<T: Decodable>(_ name: String, _ t: T.Type) -> T? {
         guard released.contains(where: { name.contains("-\($0)") }), let u = Bundle.main.url(forResource: name, withExtension: "json"),
               let d = try? Data(contentsOf: u) else { return nil }
-        return try? JSONDecoder().decode(t, from: d)
+        return try? JSONDecoder().decode(t, from: CourseZh.localize(d, name))
     }
     static func isBundled(_ id: String) -> Bool { released.contains(String(id.prefix(2))) && Bundle.main.url(forResource: "course-\(id)", withExtension: "json") != nil }
 
@@ -554,6 +560,19 @@ final class CourseModel: ObservableObject {
 
     // MARK: review cards
 
+    /// the back of a review card in the user's language (cards keep the Cantonese they were made with)
+    func back(_ card: SRSCard) -> String {
+        guard Me.lang.chinese, let c = content(card.lesson) else { return card.back }
+        let id = String(card.id.dropFirst(2))
+        if card.id.hasPrefix("w:"), let w = (c.vocab + c.extra).first(where: { $0.id == id }) {
+            return w.yue + (w.pos.isEmpty ? "" : "（\(w.pos)）")
+        }
+        if card.id.hasPrefix("g:"), let g = c.grammar.first(where: { $0.p == id }) {
+            return g.meaning + (g.form.isEmpty ? "" : "\n" + L("接續：") + g.form)
+        }
+        return card.back
+    }
+
     func addCards(_ l: CourseLesson, _ c: LessonContent) {
         var have = Set(cards.map(\.id))
         for w in c.vocab where !have.contains("w:" + w.id) {
@@ -654,5 +673,86 @@ extension LevelTest {
     init(from dec: Decoder) throws {
         let c = try dec.container(keyedBy: CodingKeys.self)
         passage = c.v(.passage, ""); items = c.v(.items, [])
+    }
+}
+
+
+/// 國語 version of the bundled course (build 46): every file has a map {Cantonese: 國語} (zh-<file>.json, made with
+/// tools/zh_course.py); strings under the Chinese keys are swapped when the user's language is 國語. Japanese is never
+/// touched. 簡體 is made on the device, leaving Japanese words (those with kana or readings) as they are.
+enum CourseZh {
+    static let keys: Set<String> = ["yue", "pos", "meaning", "mistake", "form", "audioYue", "choices", "q", "why"]
+
+    static func map(_ name: String) -> [String: String]? {
+        guard let u = Bundle.main.url(forResource: "zh-" + name, withExtension: "json"), let d = try? Data(contentsOf: u) else { return nil }
+        return try? JSONDecoder().decode([String: String].self, from: d)
+    }
+    nonisolated(unsafe) private static var titles: [String: String]? = nil
+
+    /// lesson titles, themes and grammar labels
+    static func label(_ s: String) -> String {
+        guard Me.lang.chinese else { return s }
+        if Me.lang == .zh {
+            if titles == nil { titles = map("titles") ?? [:] }
+            return script(titles?[s] ?? s)
+        }
+        return script(s)
+    }
+
+    /// a level whose every lesson and test has its 國語 map
+    static func levelDone(_ level: String) -> Bool {
+        let n = Syllabus.lessons[level]?.count ?? 0
+        guard n > 0 else { return false }
+        return (1...n).allSatisfy { Bundle.main.url(forResource: "zh-course-\(level)-\($0)", withExtension: "json") != nil }
+            && Bundle.main.url(forResource: "zh-course-test-\(level)", withExtension: "json") != nil
+    }
+
+    static func localize(_ data: Data, _ name: String) -> Data {
+        let lang = Me.lang
+        guard lang.chinese, lang == .zh || Me.hans else { return data }
+        let m = lang == .zh ? (map(name) ?? [:]) : [:]
+        guard lang != .zh || !m.isEmpty || Me.hans, let root = try? JSONSerialization.jsonObject(with: data) else { return data }
+        // the file's Japanese, so a Japanese word quoted in an explanation (「午後」) is not made 簡體
+        var ja = ""
+        func collect(_ x: Any, _ key: String?) {
+            if let d = x as? [String: Any] { d.forEach { collect($0.value, $0.key) } }
+            else if let a = x as? [Any] { a.forEach { collect($0, key) } }
+            else if let s = x as? String, let k = key, ["w", "ja", "audio", "parts", "passage"].contains(k) { ja += s + "\n" }
+        }
+        if Me.hans { collect(root, nil); ja = Furigana.parse(ja).text }
+        func tr(_ s: String) -> String { script(m[s] ?? s, japanese: ja) }
+        func walk(_ x: Any, _ key: String?) -> Any {
+            if let d = x as? [String: Any] { return Dictionary(uniqueKeysWithValues: d.map { ($0.key, walk($0.value, $0.key)) }) }
+            if let a = x as? [Any] { return a.map { walk($0, key) } }
+            if let s = x as? String, let k = key, keys.contains(k) { return tr(s) }
+            return x
+        }
+        return (try? JSONSerialization.data(withJSONObject: walk(root, nil))) ?? data
+    }
+
+    /// 簡體 for the Chinese, keeping Japanese words (any run holding kana or a reading in []) as written
+    static func script(_ s: String, japanese: String = "") -> String {
+        guard Me.hans else { return s }
+        if !japanese.isEmpty {
+            // 「…」 holding only kanji that are in the lesson's Japanese: keep as written
+            let q = try! NSRegularExpression(pattern: "「([\\p{Han}々]+)」")
+            let ns = s as NSString
+            var out = "", last = 0
+            for m in q.matches(in: s, range: NSRange(location: 0, length: ns.length)) where japanese.contains(ns.substring(with: m.range(at: 1))) {
+                out += script(ns.substring(with: NSRange(location: last, length: m.range.location - last)))
+                out += ns.substring(with: m.range)
+                last = m.range.location + m.range.length
+            }
+            if last > 0 { return out + script(ns.substring(from: last)) }
+        }
+        let ja = try! NSRegularExpression(pattern: "[\\p{Han}々ヶ]*(?:\\[[ぁ-ゖー]+\\]|[ぁ-ゖァ-ヺー〜～])[\\p{Han}々ヶぁ-ゖァ-ヺー\\[\\]〜～]*")
+        let ns = s as NSString
+        var out = "", last = 0
+        for m in ja.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+            out += Strs.script(ns.substring(with: NSRange(location: last, length: m.range.location - last)))
+            out += ns.substring(with: m.range)
+            last = m.range.location + m.range.length
+        }
+        return out + Strs.script(ns.substring(from: last))
     }
 }

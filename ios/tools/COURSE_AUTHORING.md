@@ -170,3 +170,24 @@ lesson's own words, with its own practice bank `extraQuiz`. Both are new top-lev
   audio or parts). Mostly `mc` (「X[よみ]」係咩意思？ with Cantonese options; 「Cantonese」日文係邊個？ with four extra
   words as options), some `fill` (the word in a sentence), some `listen` (audio + audioYue), a few `"rq": true`
   reading questions. No `read`. Same one-correct-answer and readings rules as the main quiz; no `g` needed.
+
+## 國語版 — standard written Chinese (build 46+)
+
+The course files stay in Cantonese. Each `CourseData/course-*.json` gets a map `CourseData/zh-course-*.json`
+`{"<Cantonese string>": "<國語 string>"}` covering every string under the Chinese keys
+(`yue pos meaning mistake form audioYue choices q why`). Lesson titles, themes and grammar labels (from
+`Course.swift`, plus grammar `p` labels with a note in brackets) are in `CourseData/zh-titles.json`. Grammar
+labels are review-card ids, so they are only swapped on screen.
+
+When 「我嘅語言」 is 國語 the app swaps those strings while loading (`CourseZh.localize`); Japanese keys
+(`w ja audio parts passage`) are never touched. 簡體 is made on the device, leaving Japanese runs (kana, readings in
+[]) as written. The 「國語版整緊」 note goes away per level once every lesson and the test of that level have a map.
+
+    python3 tools/zh_course.py todo course-N5-3       # strings still to translate, with context
+    python3 tools/zh_course.py merge course-N5-3 part.json
+    python3 tools/zh_course.py check N5 N4             # levels listed must be complete; 0 errors to ship
+    python3 tools/zh_course.py stats
+
+`check` flags Cantonese words in a 國語 string, Japanese runs that changed, a different number of lines, and
+answer choices that became the same. If a course file changes later, `todo` lists the new strings and `check`
+warns about map entries no longer used.

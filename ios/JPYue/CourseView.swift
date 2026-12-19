@@ -54,10 +54,11 @@ struct CourseView: View {
     private var top: some View {
         VStack(spacing: 10) {
             // build 45: the lessons are explained in Cantonese; 國語 / English versions come later
-            if Me.lang != .yue {
+            // build 46: per level, the 國語 version replaces the note once that level is translated
+            if Me.lang == .en || (Me.lang == .zh && !CourseZh.levelDone(shown)) {
                 Text(Me.lang == .en
                      ? "The English-explained version of this course is coming. For now, meanings and explanations are in Cantonese (Traditional Chinese)."
-                     : Strs.script("國語版課程製作中。目前生字意思、文法解釋和練習暫時使用廣東話（繁體）。"))
+                     : Strs.script("國語版 \(shown) 課程製作中。這一級的生字意思、文法解釋和練習暫時使用廣東話（繁體）。"))
                     .font(.footnote).foregroundStyle(Theme.warn)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12).background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
@@ -230,7 +231,7 @@ struct LessonView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(L("\(lesson.level) 第\(lesson.n)課　\(lesson.title)")).font(.title3.weight(.bold))
-                Text(L("主題：\(lesson.theme)　文法：\(lesson.grammar.joined(separator: "、"))")).font(.footnote).foregroundStyle(Theme.muted)
+                Text(L("主題：\(lesson.theme)　文法：\("\u{1}")").replacingOccurrences(of: "\u{1}", with: lesson.grammar.joined(separator: "、"))).font(.footnote).foregroundStyle(Theme.muted)
                 if let c = cm.content(lesson.id) {
                     Picker("", selection: $tab) {
                         Text(L("生字")).tag(0); Text(L("文法")).tag(1); Text(L("例句")).tag(2); Text(L("練習")).tag(3)
@@ -342,7 +343,7 @@ struct LessonView: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(c.grammar) { g in
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(g.p).font(.title3.weight(.bold))
+                    Text(CourseZh.label(g.p)).font(.title3.weight(.bold))
                     if !g.meaning.isEmpty { Text(g.meaning).font(.body.weight(.semibold)).foregroundStyle(Theme.accent(.jp)) }
                     if !g.form.isEmpty { MixedText(s: L("接續：\(g.form)"), size: 15, color: .white) }
                     if !g.yue.isEmpty { Text(g.yue).font(.subheadline).foregroundStyle(Theme.muted) }
@@ -511,11 +512,11 @@ struct ReviewView: View {
                     Text(L("今日仲有 \(cm.dueCards.count) 張　已溫 \(doneToday) 張")).font(.footnote).foregroundStyle(Theme.muted)
                     VStack(alignment: .leading, spacing: 12) {
                         Text(c.id.hasPrefix("g:") ? L("文法") : L("生字")).font(.caption).foregroundStyle(Theme.faint)
-                        let p = Furigana.parse(c.front)
+                        let p = Furigana.parse(c.id.hasPrefix("g:") ? CourseZh.label(c.front) : c.front)
                         // a word is shown without its reading first: try to read it
                         RubyText(text: p.text, rb: show || c.id.hasPrefix("g:") ? p.pairs : [], size: 30, color: .white, onlyGiven: !show)
                         if show {
-                            Text(c.back).font(.title3.weight(.semibold))
+                            Text(cm.back(c)).font(.title3.weight(.semibold))
                             if !c.extra.isEmpty { JaCard(ja: c.extra, size: 17) }
                             if c.id.hasPrefix("w:") { CourseChip(t: L("▶️ 聽個字")) { model.speaker.speak(p.text, side: .jp, lang: .ja) } }
                         }
