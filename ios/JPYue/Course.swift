@@ -348,12 +348,15 @@ final class CourseModel: ObservableObject {
 
     /// the lessons and tests written into the app (build 36): shown at once, offline, and always ahead of
     /// anything the AI wrote earlier for the same lesson
+    /// levels whose bundled files are finished and checked (files of a level still being written are left alone)
+    static let released: Set<String> = ["N5", "N4"]
+
     static func bundled<T: Decodable>(_ name: String, _ t: T.Type) -> T? {
-        guard let u = Bundle.main.url(forResource: name, withExtension: "json"),
+        guard released.contains(where: { name.contains("-\($0)") }), let u = Bundle.main.url(forResource: name, withExtension: "json"),
               let d = try? Data(contentsOf: u) else { return nil }
         return try? JSONDecoder().decode(t, from: d)
     }
-    static func isBundled(_ id: String) -> Bool { Bundle.main.url(forResource: "course-\(id)", withExtension: "json") != nil }
+    static func isBundled(_ id: String) -> Bool { released.contains(String(id.prefix(2))) && Bundle.main.url(forResource: "course-\(id)", withExtension: "json") != nil }
 
     func content(_ id: String) -> LessonContent? {
         if let c = contents[id] { return c }
@@ -373,7 +376,8 @@ final class CourseModel: ObservableObject {
 
     func test(_ level: String) -> LevelTest? {
         if let t = tests[level] { return t }
-        if let t = CourseStore.read("test-\(level).json", LevelTest.self) ?? Self.bundled("course-test-\(level)", LevelTest.self) {
+        // the test written into the app comes first; one the AI made is shown right after it was asked for
+        if let t = Self.bundled("course-test-\(level)", LevelTest.self) ?? CourseStore.read("test-\(level).json", LevelTest.self) {
             tests[level] = t; return t
         }
         return nil

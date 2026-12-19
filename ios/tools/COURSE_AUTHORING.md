@@ -54,7 +54,8 @@ Every run of kanji in any Japanese field is followed immediately by its hiragana
 - Words that fit the lesson's theme and level (JLPT-level usage; everyday, useful). Mix nouns, verbs,
   adjectives, adverbs, set phrases as suits the theme. Also include the words needed for the lesson's grammar.
 - **No word may appear in two lessons** (whole course, all levels). Take only words that clearly belong to
-  *your* lesson's theme; leave general words to the lesson whose theme they fit best (see other lessons'
+  *your* lesson's theme; the same word in another spelling also counts as a repeat (のど / 喉, 散歩 / 散歩する,
+  絶対 / 絶対に) — the validator checks readings too; leave general words to the lesson whose theme they fit best (see other lessons'
   themes in the skeleton). Higher levels: do not re-teach words a learner would have met at lower levels.
 - `w`: dictionary form (verbs in 辭書形, i-adjectives with い, na-adjectives without な), with readings.
   Words normally written in kana stay in kana (`ここ`, `とても`, `パン`).

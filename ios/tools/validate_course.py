@@ -12,6 +12,8 @@ SKEL = json.load(open(os.path.join(HERE, "course_skeleton.json"), encoding="utf-
 TARGET = {"N5": 40, "N4": 45, "N3": 60, "N2": 60, "N1": 60}
 
 errors, warnings = [], []
+# same kana, different words (not spelling variants)
+DIFFERENT = [{"おる", "折る"}]
 def err(where, msg): errors.append(f"{where}: {msg}")
 def warn(where, msg): warnings.append(f"{where}: {msg}")
 
@@ -24,6 +26,11 @@ BR = re.compile(r"[\[［]([^\]］]*)[\]］]")
 
 def plain(s):
     return BR.sub("", s)
+
+def reading(s):
+    """学生[がくせい]です → がくせいです (the kana a word is read with)"""
+    out = re.sub(r"[\u3400-\u9fff々ヶ]+[\[［]([^\]］]*)[\]］]", r"\1", s)
+    return out
 
 def check_ja(where, s, field):
     """every kanji has a reading right after its run; readings are hiragana; no stray brackets"""
@@ -95,6 +102,14 @@ def lesson(lv, sk, seen):
         check_ja(where, ex.get("ja", ""), f"word {ww} ex.ja")
         check_yue(where, ex.get("yue", ""), f"word {ww} ex.yue")
         p = plain(ww)
+        # the same word in another spelling: kana vs kanji (のど / 喉[のど]), with or without する / に, お〜
+        r = reading(ww)
+        for key in {r, re.sub("する$", "", r), re.sub("に$", "", r)} - {""}:
+            k2 = "~" + key
+            if k2 in seen and seen[k2][1] != p and {p, seen[k2][1]} not in DIFFERENT and (not any(is_kanji(x) for x in p) or not any(is_kanji(x) for x in seen[k2][1]) or re.sub("する$|に$", "", p) == re.sub("する$|に$", "", seen[k2][1])):
+                err(where, f"word {p} is {seen[k2][1]} again (taught in {seen[k2][0]})")
+        for key in {r, re.sub("する$", "", r), re.sub("に$", "", r)} - {""}:
+            seen.setdefault("~" + key, (where, p))
         if p and p not in plain(ex.get("ja", "")) and not any(is_kanji(x) for x in p):
             warn(where, f"word {p} not seen in its example")
         if p in seen: err(where, f"word {p} already taught in {seen[p]}")
@@ -105,6 +120,11 @@ def lesson(lv, sk, seen):
     for x in g:
         for k in ("meaning", "form", "yue", "mistake"):
             if not str(x.get(k, "")).strip(): err(where, f"grammar {x.get('p')} {k} empty")
+        for k in ("meaning", "yue"):
+            if BR.search(x.get(k, "")): err(where, f"grammar {x.get('p')} {k} has [brackets] (only form and mistake may)")
+        for k in ("form", "mistake"):
+            for m in BR.finditer(x.get(k, "")):
+                if not all(is_hira(c) for c in m.group(1)): err(where, f"grammar {x.get('p')} {k} reading not hiragana")
         if len(x.get("ex", [])) < 3: err(where, f"grammar {x.get('p')} has {len(x.get('ex', []))} examples")
         for e in x.get("ex", []):
             check_ja(where, e.get("ja", ""), f"grammar {x.get('p')} ex")
@@ -142,7 +162,11 @@ def main():
                 p = os.path.join(DATA, f"course-{sk['id']}.json")
                 if os.path.exists(p):
                     try:
-                        for w in json.load(open(p, encoding="utf-8")).get("vocab", []): seen.setdefault(plain(w.get("w", "")), sk["id"])
+                        for w in json.load(open(p, encoding="utf-8")).get("vocab", []):
+                            seen.setdefault(plain(w.get("w", "")), sk["id"])
+                            r = reading(w.get("w", ""))
+                            for key in {r, re.sub("する$", "", r), re.sub("に$", "", r)} - {""}:
+                                seen.setdefault("~" + key, (sk["id"], plain(w.get("w", ""))))
                     except Exception: pass
             continue
         nw = ng = nq = 0

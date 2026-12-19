@@ -267,7 +267,7 @@ struct LessonView: View {
     }
 
     private func vocab(_ c: LessonContent) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        LazyVStack(alignment: .leading, spacing: 10) {
             Text("\(c.vocab.count) 個生字。撳 ▶️ 聽讀音，🎤 跟住講練發音。").font(.footnote).foregroundStyle(Theme.muted)
             ForEach(c.vocab) { w in
                 VStack(alignment: .leading, spacing: 8) {
@@ -303,10 +303,10 @@ struct LessonView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(g.p).font(.title3.weight(.bold))
                     if !g.meaning.isEmpty { Text(g.meaning).font(.body.weight(.semibold)).foregroundStyle(Theme.accent(.jp)) }
-                    if !g.form.isEmpty { Text("接續：\(g.form)").font(.subheadline).foregroundStyle(.white) }
+                    if !g.form.isEmpty { MixedText(s: "接續：\(g.form)", size: 15, color: .white) }
                     if !g.yue.isEmpty { Text(g.yue).font(.subheadline).foregroundStyle(Theme.muted) }
                     if !g.mistake.isEmpty {
-                        Text("⚠️ 常見錯誤：\(g.mistake)").font(.footnote).foregroundStyle(Theme.warn)
+                        MixedText(s: "⚠️ 常見錯誤：\(g.mistake)", size: 13, color: UIColor(Theme.warn))
                     }
                     ForEach(Array(g.ex.enumerated()), id: \.offset) { _, e in
                         JaCard(ja: e.ja, yue: e.yue, size: 18).padding(.top, 4)
@@ -320,7 +320,7 @@ struct LessonView: View {
 
     private func examples(_ c: LessonContent) -> some View {
         let all = c.grammar.flatMap { g in g.ex.map { (g.p, $0) } } + c.vocab.compactMap { w in w.ex.ja.isEmpty ? nil : (w.id, w.ex) }
-        return VStack(alignment: .leading, spacing: 10) {
+        return LazyVStack(alignment: .leading, spacing: 10) {
             Text("全課 \(all.count) 句例句：聽、慢讀、跟住講。").font(.footnote).foregroundStyle(Theme.muted)
             ForEach(Array(all.enumerated()), id: \.offset) { _, x in
                 VStack(alignment: .leading, spacing: 4) {
@@ -557,5 +557,20 @@ struct CourseAbout: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
+    }
+}
+
+/// Cantonese text that may hold Japanese with readings (友達[ともだち]): readings shown over those words only
+struct MixedText: View {
+    let s: String
+    var size: CGFloat = 15
+    var color: UIColor = .white
+    var body: some View {
+        if s.contains("[") {
+            let p = Furigana.parse(s)
+            RubyText(text: p.text, rb: p.pairs, size: size, color: color, onlyGiven: true)
+        } else {
+            Text(s).font(.system(size: size)).foregroundStyle(Color(color))
+        }
     }
 }
