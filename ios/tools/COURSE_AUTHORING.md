@@ -1,0 +1,96 @@
+# Writing the bundled 日文課程 lessons
+
+The app (iOS, `JPYue/Course.swift`) ships a Japanese course for Hong Kong Cantonese speakers, JLPT N5 → N1.
+The plan of every lesson (title, vocabulary theme, grammar points in order) is in `tools/course_skeleton.json`.
+Each lesson is one file `JPYue/CourseData/course-<id>.json` (e.g. `course-N5-1.json`); each level's
+end-of-level test is `JPYue/CourseData/course-test-<level>.json`.
+
+You are an experienced Japanese teacher. Write everything yourself, from your own knowledge.
+Do not copy any textbook or published course; do not fetch anything from the web.
+
+## Language
+
+- All meanings, explanations and translations: **colloquial Hong Kong Cantonese in Traditional Chinese**
+  (係、唔、咗、嘅、喺、佢、啲、冇、嘢、乜嘢、點解、邊個). Not Mandarin (不/是/的/了/在/他 as Mandarin grammar), not Simplified.
+- Japanese: natural, correct, at the lesson's level (earlier levels' words and grammar are fine in examples).
+
+## Furigana (checked by the validator)
+
+Every run of kanji in any Japanese field is followed immediately by its hiragana reading in square brackets:
+`私[わたし]は学生[がくせい]です。`　`食[た]べます`　`毎朝[まいあさ]七時[しちじ]に起[お]きます。`
+
+- Reading right after the kanji run, before any okurigana: `食[た]べる`, never `食べ[たべ]る`.
+- Readings are hiragana only (also for 々: `時々[ときどき]`; for numbers written in kanji: `三[みっ]つ`).
+- Kana and Latin letters/Arabic numerals get no brackets (`5時[じ]`, `ＣＤ`).
+- A kanji run that needs to be split for correct readings may be split: `日本[にほん]語[ご]` or `日本語[にほんご]` both fine.
+- Cantonese fields (`yue`, `meaning`, `form`, `why`, `mistake`, `pos`, `choices`) never have brackets.
+- Japanese fields: `w`, `ex.ja`, grammar `ex[].ja`, `passage`, `audio`, and `q` of `fill` items.
+  `q` of `mc`/`listen`/`read` items is usually Cantonese; put readings only on the Japanese words in it
+  (`「学生[がくせい]」係咩意思？`).
+
+## Lesson file schema (exactly these keys)
+
+```json
+{
+  "vocab": [
+    {"w": "学生[がくせい]", "pos": "名詞", "yue": "學生",
+     "ex": {"ja": "私[わたし]は学生[がくせい]です。", "yue": "我係學生。"}}
+  ],
+  "grammar": [
+    {"p": "AはBです", "meaning": "A係B", "form": "名詞＋は＋名詞＋です",
+     "yue": "2–4 句廣東話解釋，有需要就同廣東話比較。",
+     "mistake": "香港人常犯嘅錯誤同改正方法。",
+     "ex": [{"ja": "…", "yue": "…"}, {"ja": "…", "yue": "…"}, {"ja": "…", "yue": "…"}]}
+  ],
+  "quiz": [
+    {"kind": "mc", "q": "「学生[がくせい]」係咩意思？", "audio": null,
+     "choices": ["老師", "學生", "醫生", "公司職員"], "answer": 1, "why": "学生＝學生。"}
+  ]
+}
+```
+
+### vocab
+- Count: **N5 40, N4 45, N3 60, N2 60, N1 60** words per lesson (at least that; not more than +5).
+- Words that fit the lesson's theme and level (JLPT-level usage; everyday, useful). Mix nouns, verbs,
+  adjectives, adverbs, set phrases as suits the theme. Also include the words needed for the lesson's grammar.
+- **No word may appear in two lessons** (whole course, all levels). Take only words that clearly belong to
+  *your* lesson's theme; leave general words to the lesson whose theme they fit best (see other lessons'
+  themes in the skeleton). Higher levels: do not re-teach words a learner would have met at lower levels.
+- `w`: dictionary form (verbs in 辭書形, i-adjectives with い, na-adjectives without な), with readings.
+  Words normally written in kana stay in kana (`ここ`, `とても`, `パン`).
+- `pos` in Cantonese: 名詞、動詞（五段）、動詞（一段）、動詞（不規則）、い形容詞、な形容詞、副詞、代名詞、
+  連體詞、接續詞、感嘆詞、助數詞、疑問詞、表現 …
+- `yue`: short Cantonese meaning (several meanings separated by 、).
+- `ex`: one short natural example sentence **using the word**, with Cantonese translation.
+
+### grammar
+- One entry per grammar point of the lesson, **in skeleton order, `p` copied exactly** from the skeleton.
+- `meaning` short Cantonese meaning; `form` 接續 (e.g. `動詞て形＋ください`); `yue` clear explanation
+  (2–4 sentences, written fresh, compare with Cantonese where it helps); `mistake` a real common mistake
+  Cantonese speakers make + the fix; `ex` **exactly 3** sentences, simple → natural everyday.
+
+### quiz (exactly 8, about this lesson's words and grammar)
+- 3 × `mc`: meaning of a word / pick the right word (Cantonese question, choices Cantonese or Japanese plain text).
+- 3 × `fill`: a Japanese sentence (with readings) containing `＿＿` where the missing grammar part or word goes;
+  choices are what goes in the gap (plain kana/kanji, no brackets).
+- 2 × `listen`: `audio` = a short Japanese sentence (with readings) that the app reads aloud; `q` in Cantonese
+  (e.g. 「佢講咩？」); choices Cantonese.
+- `audio` is `null` except for `listen`. 4 distinct choices; `answer` 0-based index; **exactly one choice is
+  correct** (distractors must be clearly wrong, not merely less natural). Spread the answer position (0–3).
+- `why`: one Cantonese sentence explaining the answer.
+
+## Level test schema (`course-test-<level>.json`)
+
+```json
+{"passage": "a short level-appropriate Japanese text with readings",
+ "items": [ {"kind": "mc"|"fill"|"read"|"listen", "q": "", "audio": null, "choices": ["","","",""], "answer": 0, "why": ""} ]}
+```
+- Exactly 20 items: 6 mc (vocabulary), 6 fill (grammar), 4 read (questions in Cantonese about the passage),
+  4 listen (audio = sentence or short exchange). Cover the whole level. Passage: N5/N4 4–6 sentences, N3+ 8–12.
+
+## Check
+
+`python3 tools/validate_course.py <LEVEL>` (from `ios/`) checks parsing, furigana, counts, duplicates across
+lessons, grammar points vs skeleton and quiz shape. Fix every ERROR in your files. Errors from lessons that are
+not yours (missing files of other writers, duplicates in other lessons) can be ignored.
+Write the JSON with a real JSON encoder or carefully by hand; it must parse.

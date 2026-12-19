@@ -139,7 +139,7 @@ struct CourseView: View {
                 }
                 Spacer(minLength: 0)
                 if let s = cm.progress.done[l.id] { Text("\(s)%").font(.footnote).foregroundStyle(.green) }
-                else if cm.content(l.id) != nil { Text("學緊").font(.footnote).foregroundStyle(Theme.warn) }
+                else if cm.progress.last == l.id { Text("學緊").font(.footnote).foregroundStyle(Theme.warn) }
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -229,7 +229,7 @@ struct LessonView: View {
                     case 0: vocab(c)
                     case 1: grammar(c)
                     case 2: examples(c)
-                    default: QuizView(items: c.quiz, passage: "") { s in cm.finishQuiz(lesson.id, score: s) } next: { nextButton }
+                    default: QuizView(items: c.quiz, passage: "") { s in cm.finishQuiz(lesson.id, score: s); cm.learnt(lesson) } next: { nextButton }
                     }
                 } else {
                     notYet
@@ -472,7 +472,7 @@ struct ReviewView: View {
                         }
                     }
                 } else {
-                    Text(cm.cards.isEmpty ? "未有卡。開一課，學完嘅生字同文法會自動加入溫習。" : "今日溫晒 👍 聽日再嚟。")
+                    Text(cm.cards.isEmpty ? "未有卡。做完一課嘅練習，嗰課嘅生字同文法就會加入溫習。" : "今日溫晒 👍 聽日再嚟。")
                         .foregroundStyle(Theme.muted)
                     if let n = cm.cards.map(\.due).min(), !cm.cards.isEmpty {
                         Text("下一張：\(n.formatted(date: .abbreviated, time: .shortened))").font(.footnote).foregroundStyle(Theme.faint)
@@ -508,7 +508,7 @@ struct LevelTestView: View {
                 Text("生字、文法、閱讀、聽力。70% 或以上當合格。唔合格都可以繼續學下一級。").font(.footnote).foregroundStyle(Theme.muted)
                 if let t = cm.test(level) {
                     QuizView(items: t.items, passage: t.passage) { s in cm.finishTest(level, score: s) } next: {
-                        Button("換過一份新測驗") { Task { await cm.newTest(level); run = UUID() } }
+                        Button("叫 AI 出一份新測驗") { Task { await cm.newTest(level); run = UUID() } }
                             .padding(.horizontal, 14).frame(height: 38).background(Theme.card, in: Capsule()).foregroundStyle(.white)
                     }
                     .id(run)
@@ -548,7 +548,9 @@ struct CourseAbout: View {
                 • 課程分 N5 → N4 → N3 → N2 → N1 五級，每級分課，每課有生字、文法、例句同練習，後面嘅課會用返前面學過嘅嘢。
                 • 日本語能力試（JLPT）自 2010 年起冇公佈官方生字同文法表，所以每級內容係大約程度。
                 • 課程大綱（課題同文法點名稱）係按一般公開嘅日文文法知識自己編排，冇抄任何教科書。
-                • 每課嘅生字、解釋、例句同練習，係第一次開嗰課時由 AI（Claude，用你喺設定入嘅 API key）寫，之後存喺部機，唔會再變，冇網都睇得。AI 寫嘅內容可能有錯，有懷疑請再查字典。
+                • 每課嘅生字、文法解釋、例句、練習同每級測驗，已經預先寫好放喺 app 入面，一開就有，冇網都睇得，唔使用 API key。
+                • 「＋ 多 15 個生字」同「叫 AI 出一份新測驗」係額外功能，會用你喺設定入嘅 API key 叫 AI 寫。
+                • 內容由 AI 老師編寫同檢查過（讀音、重複生字、文法點、答案），但都可能有錯，有懷疑請再查字典。
                 • 所有學習記錄（進度、分數、溫習卡）只存喺部機，跟 iPhone 備份走，app 唔會自己刪。
                 """).font(.subheadline).foregroundStyle(Theme.muted)
             }

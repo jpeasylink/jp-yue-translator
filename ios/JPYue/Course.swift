@@ -340,20 +340,42 @@ enum SRS {
 final class CourseModel: ObservableObject {
     @Published var progress = CourseStore.read("progress.json", CourseProgress.self) ?? CourseProgress()
     @Published var cards: [SRSCard] = CourseStore.read("srs.json", [SRSCard].self) ?? []
-    @Published var contents: [String: LessonContent] = [:]
-    @Published var tests: [String: LevelTest] = [:]
+    /// lessons read so far (not published: filled while views read them)
+    private var contents: [String: LessonContent] = [:]
+    private var tests: [String: LevelTest] = [:]
     @Published var busy: String? = nil
     @Published var msg = ""
 
+    /// the lessons and tests written into the app (build 36): shown at once, offline, and always ahead of
+    /// anything the AI wrote earlier for the same lesson
+    static func bundled<T: Decodable>(_ name: String, _ t: T.Type) -> T? {
+        guard let u = Bundle.main.url(forResource: name, withExtension: "json"),
+              let d = try? Data(contentsOf: u) else { return nil }
+        return try? JSONDecoder().decode(t, from: d)
+    }
+    static func isBundled(_ id: String) -> Bool { Bundle.main.url(forResource: "course-\(id)", withExtension: "json") != nil }
+
     func content(_ id: String) -> LessonContent? {
         if let c = contents[id] { return c }
-        if let c = CourseStore.read("lesson-\(id).json", LessonContent.self) { contents[id] = c; return c }
-        return nil
+        var c: LessonContent
+        if let b = Self.bundled("course-\(id)", LessonContent.self) {
+            c = b
+            // words the AI added on request (＋ 多 15 個生字) come after the lesson's own
+            if let more = CourseStore.read("extra-\(id).json", [CourseWord].self) {
+                c.vocab += more.filter { w in !c.vocab.contains { $0.id == w.id } }
+            }
+        } else if let a = CourseStore.read("lesson-\(id).json", LessonContent.self) {
+            c = a
+        } else { return nil }
+        contents[id] = c
+        return c
     }
 
     func test(_ level: String) -> LevelTest? {
         if let t = tests[level] { return t }
-        if let t = CourseStore.read("test-\(level).json", LevelTest.self) { tests[level] = t; return t }
+        if let t = CourseStore.read("test-\(level).json", LevelTest.self) ?? Self.bundled("course-test-\(level)", LevelTest.self) {
+            tests[level] = t; return t
+        }
         return nil
     }
 
@@ -372,6 +394,11 @@ final class CourseModel: ObservableObject {
         saveProgress()
     }
 
+    /// a lesson's words and grammar join the review cards when its quiz is done
+    func learnt(_ l: CourseLesson) {
+        if let c = content(l.id) { addCards(l, c) }
+    }
+
     func generate(_ l: CourseLesson) async {
         guard busy == nil else { return }
         busy = l.id; msg = ""
@@ -381,6 +408,7 @@ final class CourseModel: ObservableObject {
             var c = try CoursePrompt.decode(raw, LessonContent.self)
             c.quiz = c.quiz.filter { $0.choices.count >= 2 && $0.answer >= 0 && $0.answer < $0.choices.count }
             guard !c.vocab.isEmpty, !c.grammar.isEmpty else { throw ClaudeError.http("AI 寫唔齊呢課，再試一次") }
+            objectWillChange.send()
             contents[l.id] = c
             CourseStore.write(c, "lesson-\(l.id).json")
             addCards(l, c)
@@ -396,8 +424,14 @@ final class CourseModel: ObservableObject {
             let raw = try await CoursePrompt.ask(CoursePrompt.moreWords(l, earlier: all), stub: CoursePrompt.stubLessonOrEmpty)
             let more = try CoursePrompt.decode(raw, LessonContent.self).vocab.filter { w in !c.vocab.contains { $0.id == w.id } }
             c.vocab += more
+            objectWillChange.send()
             contents[l.id] = c
-            CourseStore.write(c, "lesson-\(l.id).json")
+            if Self.isBundled(l.id) {
+                let old = CourseStore.read("extra-\(l.id).json", [CourseWord].self) ?? []
+                CourseStore.write(old + more, "extra-\(l.id).json")
+            } else {
+                CourseStore.write(c, "lesson-\(l.id).json")
+            }
             addCards(l, c)
         } catch { msg = "加唔到生字：\(error.localizedDescription)" }
     }
@@ -413,6 +447,7 @@ final class CourseModel: ObservableObject {
             var t = try CoursePrompt.decode(raw, LevelTest.self)
             t.items = t.items.filter { $0.choices.count >= 2 && $0.answer >= 0 && $0.answer < $0.choices.count }
             guard !t.items.isEmpty else { throw ClaudeError.http("AI 寫唔齊測驗，再試一次") }
+            objectWillChange.send()
             tests[level] = t
             CourseStore.write(t, "test-\(level).json")
         } catch { msg = "整唔到測驗：\(error.localizedDescription)" }
@@ -427,6 +462,7 @@ final class CourseModel: ObservableObject {
         }
         tests[level] = nil
         await makeTest(level)
+        if tests[level] == nil { objectWillChange.send() }
     }
 
     func finishQuiz(_ id: String, score: Int) {

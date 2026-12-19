@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Checks the bundled course (ios/JPYue/CourseData) against the skeleton.
+
+usage: validate_course.py [LEVEL ...]   (default: every level that has files)
+exit 1 when there are errors; warnings are printed but do not fail.
+"""
+import json, os, re, sys, collections, unicodedata
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(HERE, "..", "JPYue", "CourseData")
+SKEL = json.load(open(os.path.join(HERE, "course_skeleton.json"), encoding="utf-8"))
+TARGET = {"N5": 40, "N4": 45, "N3": 60, "N2": 60, "N1": 60}
+
+errors, warnings = [], []
+def err(where, msg): errors.append(f"{where}: {msg}")
+def warn(where, msg): warnings.append(f"{where}: {msg}")
+
+def is_kanji(c):
+    return c in "々ヶ" or "CJK UNIFIED IDEOGRAPH" in unicodedata.name(c, "") or "CJK COMPATIBILITY IDEOGRAPH" in unicodedata.name(c, "")
+def is_hira(c): return "\u3041" <= c <= "\u309f" or c == "ー"
+def is_kana(c): return is_hira(c) or "\u30a0" <= c <= "\u30ff"
+
+BR = re.compile(r"[\[［]([^\]］]*)[\]］]")
+
+def plain(s):
+    return BR.sub("", s)
+
+def check_ja(where, s, field):
+    """every kanji has a reading right after its run; readings are hiragana; no stray brackets"""
+    if not s.strip():
+        err(where, f"{field} is empty"); return
+    # walk: kanji runs must be followed directly by [reading]
+    i, n = 0, len(s)
+    while i < n:
+        c = s[i]
+        if c in "[［":
+            j = i + 1
+            while j < n and s[j] not in "]］": j += 1
+            if j >= n: err(where, f"{field}: unclosed bracket in {s}"); return
+            r = s[i + 1:j]
+            if not r or not all(is_hira(x) for x in r):
+                err(where, f"{field}: reading 「{r}」 is not hiragana in {s}")
+            if i == 0 or not is_kanji(s[i - 1]):
+                err(where, f"{field}: reading 「{r}」 does not follow kanji in {s}")
+            i = j + 1; continue
+        if c in "]］": err(where, f"{field}: stray ] in {s}"); return
+        if is_kanji(c):
+            j = i
+            while j < n and is_kanji(s[j]): j += 1
+            if j >= n or s[j] not in "[［":
+                err(where, f"{field}: kanji 「{s[i:j]}」 has no reading in {s}")
+            i = j; continue
+        i += 1
+
+def check_yue(where, s, field):
+    if not s.strip(): err(where, f"{field} is empty")
+    if BR.search(s): err(where, f"{field} has [brackets]: {s}")
+
+def check_quiz_item(where, q, japanese_q):
+    for k in ("q", "why"):
+        if not str(q.get(k, "")).strip(): err(where, f"quiz {k} empty")
+    ch = q.get("choices", [])
+    if len(ch) != 4: err(where, f"quiz needs 4 choices: {q.get('q')}")
+    if len(set(c.strip() for c in ch)) != len(ch): err(where, f"quiz choices repeat: {ch}")
+    if any(not c.strip() or BR.search(c) for c in ch): err(where, f"quiz choice empty or has brackets: {ch}")
+    a = q.get("answer")
+    if not isinstance(a, int) or not 0 <= a < len(ch): err(where, f"quiz answer index bad: {q.get('q')}")
+    if q.get("kind") == "listen":
+        if not q.get("audio"): err(where, f"listen item without audio: {q.get('q')}")
+        else: check_ja(where, q["audio"], "quiz audio")
+    elif q.get("audio"): err(where, f"non-listen item has audio: {q.get('q')}")
+    if q.get("kind") == "fill":
+        if "＿＿" not in q.get("q", ""): err(where, f"fill item without ＿＿: {q.get('q')}")
+        check_ja(where, q.get("q", ""), "fill q")
+    elif BR.search(q.get("q", "")):
+        # mixed Cantonese/Japanese question: only check the readings that are there
+        for m in BR.finditer(q["q"]):
+            if not all(is_hira(x) for x in m.group(1)): err(where, f"q reading not hiragana: {q['q']}")
+
+def lesson(lv, sk, seen):
+    where = sk["id"]
+    path = os.path.join(DATA, f"course-{sk['id']}.json")
+    if not os.path.exists(path): err(where, "file missing"); return None
+    try: c = json.load(open(path, encoding="utf-8"))
+    except Exception as e: err(where, f"does not parse: {e}"); return None
+    if set(c) != {"vocab", "grammar", "quiz"}: err(where, f"top-level keys {sorted(c)}")
+    vocab = c.get("vocab", [])
+    if len(vocab) < TARGET[lv]: err(where, f"only {len(vocab)} words (target {TARGET[lv]})")
+    for w in vocab:
+        ww = w.get("w", "")
+        check_ja(where, ww, f"word {ww}")
+        check_yue(where, w.get("yue", ""), f"word {ww} yue")
+        if not w.get("pos", "").strip(): err(where, f"word {ww} pos empty")
+        ex = w.get("ex") or {}
+        check_ja(where, ex.get("ja", ""), f"word {ww} ex.ja")
+        check_yue(where, ex.get("yue", ""), f"word {ww} ex.yue")
+        p = plain(ww)
+        if p and p not in plain(ex.get("ja", "")) and not any(is_kanji(x) for x in p):
+            warn(where, f"word {p} not seen in its example")
+        if p in seen: err(where, f"word {p} already taught in {seen[p]}")
+        else: seen[p] = where
+    g = c.get("grammar", [])
+    if [x.get("p") for x in g] != sk["grammar"]:
+        err(where, f"grammar points {[x.get('p') for x in g]} != skeleton {sk['grammar']}")
+    for x in g:
+        for k in ("meaning", "form", "yue", "mistake"):
+            if not str(x.get(k, "")).strip(): err(where, f"grammar {x.get('p')} {k} empty")
+        if len(x.get("ex", [])) < 3: err(where, f"grammar {x.get('p')} has {len(x.get('ex', []))} examples")
+        for e in x.get("ex", []):
+            check_ja(where, e.get("ja", ""), f"grammar {x.get('p')} ex")
+            check_yue(where, e.get("yue", ""), f"grammar {x.get('p')} ex yue")
+    qz = c.get("quiz", [])
+    kinds = collections.Counter(q.get("kind") for q in qz)
+    if len(qz) != 8 or kinds != {"mc": 3, "fill": 3, "listen": 2}:
+        err(where, f"quiz should be 3 mc + 3 fill + 2 listen, got {dict(kinds)}")
+    for q in qz: check_quiz_item(where, q, False)
+    ans = collections.Counter(q.get("answer") for q in qz)
+    if ans and max(ans.values()) > 4: warn(where, f"answers bunched: {dict(ans)}")
+    return c
+
+def test(lv):
+    where = f"test-{lv}"
+    path = os.path.join(DATA, f"course-test-{lv}.json")
+    if not os.path.exists(path): err(where, "file missing"); return
+    try: t = json.load(open(path, encoding="utf-8"))
+    except Exception as e: err(where, f"does not parse: {e}"); return
+    check_ja(where, t.get("passage", ""), "passage")
+    items = t.get("items", [])
+    kinds = collections.Counter(q.get("kind") for q in items)
+    if len(items) != 20 or kinds != {"mc": 6, "fill": 6, "read": 4, "listen": 4}:
+        err(where, f"test should be 6 mc + 6 fill + 4 read + 4 listen, got {dict(kinds)}")
+    for q in items: check_quiz_item(where, q, False)
+
+def main():
+    levels = sys.argv[1:] or [lv for lv in SKEL if any(f.startswith(f"course-{lv}-") for f in os.listdir(DATA))]
+    seen = {}
+    counts = {}
+    for lv in ["N5", "N4", "N3", "N2", "N1"]:
+        if lv not in levels:
+            # earlier levels still count for duplicates
+            for sk in SKEL[lv]:
+                p = os.path.join(DATA, f"course-{sk['id']}.json")
+                if os.path.exists(p):
+                    try:
+                        for w in json.load(open(p, encoding="utf-8")).get("vocab", []): seen.setdefault(plain(w.get("w", "")), sk["id"])
+                    except Exception: pass
+            continue
+        nw = ng = nq = 0
+        for sk in SKEL[lv]:
+            c = lesson(lv, sk, seen)
+            if c: nw += len(c["vocab"]); ng += len(c["grammar"]); nq += len(c["quiz"])
+        test(lv)
+        counts[lv] = (len(SKEL[lv]), nw, ng, nq)
+    for w in warnings: print("warn ", w)
+    for e in errors: print("ERROR", e)
+    for lv, (l, w, g, q) in counts.items(): print(f"{lv}: {l} lessons, {w} words, {g} grammar points, {q} exercises")
+    print(f"{len(errors)} errors, {len(warnings)} warnings")
+    sys.exit(1 if errors else 0)
+
+main()
