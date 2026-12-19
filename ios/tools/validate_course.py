@@ -105,11 +105,11 @@ def lesson(lv, sk, seen):
         # the same word in another spelling: kana vs kanji (のど / 喉[のど]), with or without する / に, お〜
         r = reading(ww)
         for key in {r, re.sub("する$", "", r), re.sub("に$", "", r)} - {""}:
-            k2 = "~" + key
-            if k2 in seen and seen[k2][1] != p and {p, seen[k2][1]} not in DIFFERENT and (not any(is_kanji(x) for x in p) or not any(is_kanji(x) for x in seen[k2][1]) or re.sub("する$|に$", "", p) == re.sub("する$|に$", "", seen[k2][1])):
-                err(where, f"word {p} is {seen[k2][1]} again (taught in {seen[k2][0]})")
+            for (w2, p2) in seen.get("~" + key, []):
+                if p2 != p and {p, p2} not in DIFFERENT and (not any(is_kanji(x) for x in p) or not any(is_kanji(x) for x in p2) or re.sub("する$|に$", "", p) == re.sub("する$|に$", "", p2)):
+                    err(where, f"word {p} is {p2} again (taught in {w2})")
         for key in {r, re.sub("する$", "", r), re.sub("に$", "", r)} - {""}:
-            seen.setdefault("~" + key, (where, p))
+            seen.setdefault("~" + key, []).append((where, p))
         if p and p not in plain(ex.get("ja", "")) and not any(is_kanji(x) for x in p):
             warn(where, f"word {p} not seen in its example")
         if p in seen: err(where, f"word {p} already taught in {seen[p]}")
@@ -166,7 +166,7 @@ def main():
                             seen.setdefault(plain(w.get("w", "")), sk["id"])
                             r = reading(w.get("w", ""))
                             for key in {r, re.sub("する$", "", r), re.sub("に$", "", r)} - {""}:
-                                seen.setdefault("~" + key, (sk["id"], plain(w.get("w", ""))))
+                                seen.setdefault("~" + key, []).append((sk["id"], plain(w.get("w", ""))))
                     except Exception: pass
             continue
         nw = ng = nq = 0

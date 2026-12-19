@@ -349,7 +349,7 @@ final class CourseModel: ObservableObject {
     /// the lessons and tests written into the app (build 36): shown at once, offline, and always ahead of
     /// anything the AI wrote earlier for the same lesson
     /// levels whose bundled files are finished and checked (files of a level still being written are left alone)
-    static let released: Set<String> = ["N5", "N4"]
+    static let released: Set<String> = ["N5", "N4", "N3", "N2", "N1"]
 
     static func bundled<T: Decodable>(_ name: String, _ t: T.Type) -> T? {
         guard released.contains(where: { name.contains("-\($0)") }), let u = Bundle.main.url(forResource: name, withExtension: "json"),
