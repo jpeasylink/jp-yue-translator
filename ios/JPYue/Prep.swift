@@ -55,9 +55,9 @@ enum Prep {
         let tv = d.str(K.topic, "general")
         if tv == "custom" {
             let c = d.str(K.custom, "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return c.isEmpty ? "一般" : c
+            return c.isEmpty ? L("一般") : c
         }
-        return (Topics.list.first { $0.id == tv }?.label ?? "一般").replacingOccurrences(of: "主題：", with: "")
+        return (Topics.list.first { $0.id == tv }?.label ?? L("一般")).replacingOccurrences(of: L("主題："), with: "")
     }
 
     static func prompt(_ q: String) -> String {
@@ -66,18 +66,19 @@ enum Prep {
         let custom = d.str(K.custom, "").trimmingCharacters(in: .whitespacesAndNewlines)
         let topic = tv == "custom" ? (custom.isEmpty ? "" : "The conversation is about: \(custom).") : (Topics.text[tv] ?? "")
         let extra = d.str(K.note, "").trimmingCharacters(in: .whitespacesAndNewlines)
-        var p = "A Hong Kong Cantonese speaker is about to talk to a Japanese person and wants to prepare. Here is what they want to ask or say, in Cantonese:\n<q>\n\(q)\n</q>\n"
+        let me = Me.lang.english
+        var p = "A \(me) speaker is about to talk to a Japanese person and wants to prepare. Here is what they want to ask or say, in \(me):\n<q>\n\(q)\n</q>\n"
         if !topic.isEmpty { p += "Setting: \(topic)\n" }
         if !extra.isEmpty { p += "Background notes from the user (names, products, terms):\n\(extra)\n" }
         p += """
 
-        Write natural spoken Japanese that a learner can say aloud. All Cantonese text must be colloquial Hong Kong Cantonese in Traditional Chinese (係、唔、咗、嘅、喺、佢), not Mandarin or Standard Written Chinese.
+        Write natural spoken Japanese that a learner can say aloud. All "yue" fields are for the \(me) speaker and must be in \(Me.lang.writing). The "style" values stay exactly 禮貌, 普通 or 最簡單.
         In every "ja" field, \(Furigana.inlineRule)
         Reply with ONLY a JSON object, no other text:
         {
-         "ask": [ 2 or 3 ways to ask it, from most polite to simplest: {"style": "禮貌" | "普通" | "最簡單", "ja": "...", "yue": "Cantonese meaning"} ],
-         "replies": [ 4 to 6 likely answers the Japanese person may give, covering yes / no / it depends / a question back: {"ja": "...", "yue": "Cantonese meaning", "next": {"ja": "what the Cantonese speaker can say next", "yue": "Cantonese meaning"}} ],
-         "vocab": [ up to 8 key words: {"ja": "...", "reading": "hiragana", "yue": "Cantonese meaning"} ]
+         "ask": [ 2 or 3 ways to ask it, from most polite to simplest: {"style": "禮貌" | "普通" | "最簡單", "ja": "...", "yue": "\(me) meaning"} ],
+         "replies": [ 4 to 6 likely answers the Japanese person may give, covering yes / no / it depends / a question back: {"ja": "...", "yue": "\(me) meaning", "next": {"ja": "what the \(me) speaker can say next", "yue": "\(me) meaning"}} ],
+         "vocab": [ up to 8 key words: {"ja": "...", "reading": "hiragana", "yue": "\(me) meaning"} ]
         }
         """
         return p
@@ -86,7 +87,7 @@ enum Prep {
     static func parse(_ raw: String) throws -> PrepData {
         guard let a = raw.firstIndex(of: "{"), let b = raw.lastIndex(of: "}"),
               let data = try? JSONDecoder().decode(PrepData.self, from: Data(raw[a...b].utf8)), !data.ask.isEmpty
-        else { throw ClaudeError.http("AI 回覆格式唔啱，再試一次") }
+        else { throw ClaudeError.http(L("AI 回覆格式唔啱，再試一次")) }
         return data
     }
 
@@ -177,7 +178,7 @@ extension AppModel {
         stopMic()
         splitIfStale()
         var m = Msg(from: .hk, src: line.yue.isEmpty ? line.ja : line.yue)
-        m.lang = .yue
+        m.lang = Me.lang
         m.to = .ja
         m.out = line.ja
         m.rb = line.readings
@@ -223,7 +224,7 @@ final class PrepMic: ObservableObject {
                 })
                 on = tag
             } catch {
-                live = "開唔到咪：\(error.localizedDescription)"
+                live = L("開唔到咪：\(error.localizedDescription)")
             }
         }
     }
@@ -262,26 +263,26 @@ struct PrepView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("主題：\(Prep.topicLabel)（喺翻譯頁上面揀）" + (UserDefaults.standard.str(K.note, "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : "　＋補充資料"))
+                        Text(L("主題：\(Prep.topicLabel)（喺翻譯頁上面揀）") + (UserDefaults.standard.str(K.note, "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : L("　＋補充資料")))
                             .font(.caption).foregroundStyle(Theme.muted)
-                        TextField("你想問日本人乜嘢？例如：呢款有冇其他顏色？可唔可以留貨？", text: $q, axis: .vertical)
+                        TextField(L("你想問日本人乜嘢？例如：呢款有冇其他顏色？可唔可以留貨？"), text: $q, axis: .vertical)
                             .lineLimit(2...5)
                             .focused($typing)
                             .padding(12)
                             .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
                         HStack(spacing: 8) {
                             Button {
-                                mic.toggle("q", locale: "zh-HK", model: model) { t in
-                                    if t.isEmpty { msg = "聽唔到，再試一次或者打字。" } else { q = t; msg = "" }
+                                mic.toggle("q", locale: Me.lang.locale, model: model) { t in
+                                    if t.isEmpty { msg = L("聽唔到，再試一次或者打字。") } else { q = t; msg = "" }
                                 }
                             } label: {
-                                Label(mic.on == "q" ? "講完撳我" : "講廣東話", systemImage: mic.on == "q" ? "stop.fill" : "mic.fill")
+                                Label(mic.on == "q" ? L("講完撳我") : L("講廣東話"), systemImage: mic.on == "q" ? "stop.fill" : "mic.fill")
                                     .padding(.horizontal, 14).frame(height: 44)
                                     .background(mic.on == "q" ? Color.yellow.opacity(0.85) : Theme.card, in: Capsule())
                                     .foregroundStyle(mic.on == "q" ? .black : .white)
                             }
                             Button { typing = false; Task { await go() } } label: {
-                                Text(busy ? "準備緊…（大約 10–30 秒）" : "準備日文講法")
+                                Text(busy ? L("準備緊…（大約 10–30 秒）") : L("準備日文講法"))
                                     .font(.body.weight(.semibold))
                                     .frame(maxWidth: .infinity).frame(height: 44)
                                     .background(accent, in: Capsule())
@@ -294,9 +295,9 @@ struct PrepView: View {
 
                         if let c = cur { result(c).id("result") }
 
-                        Text("⭐ 已儲存（冇網都睇得）").font(.headline).padding(.top, 8)
+                        Text(L("⭐ 已儲存（冇網都睇得）")).font(.headline).padding(.top, 8)
                         if saved.isEmpty {
-                            Text("未有。準備好之後撳「☆ 儲存」。").font(.footnote).foregroundStyle(Theme.muted)
+                            Text(L("未有。準備好之後撳「☆ 儲存」。")).font(.footnote).foregroundStyle(Theme.muted)
                         }
                         ForEach(saved) { it in
                             HStack {
@@ -315,7 +316,7 @@ struct PrepView: View {
                                         .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
                                         .foregroundStyle(Theme.muted)
                                 }
-                                .accessibilityLabel("刪除")
+                                .accessibilityLabel(L("刪除"))
                             }
                         }
                     }
@@ -332,7 +333,7 @@ struct PrepView: View {
                     if typing {
                         HStack {
                             Spacer()
-                            Button("完成") { typing = false }
+                            Button(L("完成")) { typing = false }
                                 .font(.body.weight(.semibold))
                                 .padding(.horizontal, 18).frame(height: 36)
                                 .background(accent, in: Capsule())
@@ -345,24 +346,24 @@ struct PrepView: View {
                 .onChange(of: cur?.id) { _, _ in withAnimation { proxy.scrollTo("result", anchor: .top) } }
             }
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("📝 會話準備")
+            .navigationTitle(L("📝 會話準備"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("‹ 主頁") { close() } }
-                ToolbarItem(placement: .topBarTrailing) { Button("字幕 ›") { mic.stop(model); onNext() } }
+                ToolbarItem(placement: .topBarLeading) { Button(L("‹ 主頁")) { close() } }
+                ToolbarItem(placement: .topBarTrailing) { Button(L("字幕 ›")) { mic.stop(model); onNext() } }
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 3) {
-                        Text("📝 會話準備").font(.headline)
+                        Text(L("📝 會話準備")).font(.headline)
                         PageDots(page: 1)
                     }
                 }
             }
-            .alert("刪除「\(confirmDelete?.q ?? "")」？", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
-                Button("刪除", role: .destructive) {
+            .alert(L("刪除「\(confirmDelete?.q ?? "")」？"), isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
+                Button(L("刪除"), role: .destructive) {
                     if let it = confirmDelete { saved.removeAll { $0.id == it.id }; Prep.store(saved) }
                     confirmDelete = nil
                 }
-                Button("取消", role: .cancel) { confirmDelete = nil }
+                Button(L("取消"), role: .cancel) { confirmDelete = nil }
             }
         }
         .onDisappear { mic.stop(model) }
@@ -370,7 +371,7 @@ struct PrepView: View {
         .onAppear {
             #if DEBUG
             if ProcessInfo.processInfo.environment["PREP_STUB"] == "1", cur == nil {
-                q = "呢款有冇其他顏色？"
+                q = L("呢款有冇其他顏色？")
                 Task { await go() }
             }
             #endif
@@ -381,7 +382,7 @@ struct PrepView: View {
 
     private func go() async {
         let text = q.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { msg = "請先打或者講你想問乜。"; return }
+        guard !text.isEmpty else { msg = L("請先打或者講你想問乜。"); return }
         guard !busy else { return }
         busy = true; msg = ""
         defer { busy = false }
@@ -397,7 +398,7 @@ struct PrepView: View {
             cur = PrepItem(q: text, topic: Prep.topicLabel, data: await Prep.withReadings(try Prep.parse(raw)))
             feedback = [:]
         } catch {
-            msg = "準備唔到：\(error.localizedDescription)"
+            msg = L("準備唔到：\(error.localizedDescription)")
         }
     }
 
@@ -407,24 +408,24 @@ struct PrepView: View {
             HStack {
                 Text("「\(c.q)」— \(c.topic)").font(.footnote).foregroundStyle(Theme.muted)
                 Spacer()
-                Button(isSaved ? "⭐ 已儲存" : "☆ 儲存") {
+                Button(isSaved ? L("⭐ 已儲存") : L("☆ 儲存")) {
                     guard !isSaved else { return }
                     saved.insert(c, at: 0); Prep.store(saved)
                 }
                 .buttonStyle(.bordered)
             }
-            Text("🗣 你可以咁問").font(.headline)
+            Text(L("🗣 你可以咁問")).font(.headline)
             ForEach(Array(c.data.ask.enumerated()), id: \.offset) { i, a in
-                card(a, key: "a\(i)", tag: a.style, practice: true)
+                card(a, key: "a\(i)", tag: a.style.map(Lv), practice: true)
             }
             if let rs = c.data.replies, !rs.isEmpty {
-                Text("👂 對方可能咁答").font(.headline).padding(.top, 6)
+                Text(L("👂 對方可能咁答")).font(.headline).padding(.top, 6)
                 ForEach(Array(rs.enumerated()), id: \.offset) { i, r in
                     VStack(alignment: .leading, spacing: 6) {
                         card(r.line, key: "r\(i)", tag: nil, practice: false, plain: true)
                         if let n = r.next, !n.ja.isEmpty {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("你可以接住講：").font(.caption).foregroundStyle(Theme.muted)
+                                Text(L("你可以接住講：")).font(.caption).foregroundStyle(Theme.muted)
                                 card(n, key: "n\(i)", tag: nil, practice: true, plain: true)
                             }
                             .padding(.leading, 10)
@@ -436,7 +437,7 @@ struct PrepView: View {
                 }
             }
             if let vs = c.data.vocab, !vs.isEmpty {
-                Text("📚 重要生字").font(.headline).padding(.top, 6)
+                Text(L("📚 重要生字")).font(.headline).padding(.top, 6)
                 ForEach(Array(vs.enumerated()), id: \.offset) { i, v in
                     card(v.line, key: "v\(i)", tag: nil, practice: false, use: false)
                 }
@@ -451,26 +452,26 @@ struct PrepView: View {
                     .background(Theme.accent(.jp).opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
             }
             RubyText(text: l.ja, rb: l.readings, size: 21, color: .white)
-            if !l.yue.isEmpty { Text(l.yue).font(.subheadline).foregroundStyle(Theme.muted) }
+            if !l.yue.isEmpty { Text(Strs.script(l.yue)).font(.subheadline).foregroundStyle(Theme.muted) }
             // wraps onto a second line instead of scrolling sideways, so a swipe always turns the page
             Flow(spacing: 6) {
-                    small("▶️ 聽") { model.speaker.speak(l.ja, side: .jp, lang: .ja) }
-                    small("🐢 慢讀") { model.speaker.speak(l.ja, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
+                    small(L("▶️ 聽")) { model.speaker.speak(l.ja, side: .jp, lang: .ja) }
+                    small(L("🐢 慢讀")) { model.speaker.speak(l.ja, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
                     if practice {
-                        small(mic.on == key ? "■ 講完撳我" : "🎤 跟住講", on: mic.on == key) {
-                            feedback[key] = "聽緊…（用日文講）"
+                        small(mic.on == key ? L("■ 講完撳我") : L("🎤 跟住講"), on: mic.on == key) {
+                            feedback[key] = L("聽緊…（用日文講）")
                             mic.toggle(key, locale: "ja-JP", model: model) { said in
-                                guard !said.isEmpty else { feedback[key] = "聽唔到，再試一次。"; return }
+                                guard !said.isEmpty else { feedback[key] = L("聽唔到，再試一次。"); return }
                                 let p = Int((Prep.similarity(said: said, ja: l.ja, readings: l.readings) * 100).rounded())
-                                let verdict = p >= 85 ? "👍 好準！" : p >= 60 ? "🙂 唔錯，差少少，聽多次再試。" : "💪 未夠準，撳「🐢 慢讀」聽多次再試。"
-                                feedback[key] = "\(verdict)（\(p)%）聽到：\(said)"
+                                let verdict = p >= 85 ? L("👍 好準！") : p >= 60 ? L("🙂 唔錯，差少少，聽多次再試。") : L("💪 未夠準，撳「🐢 慢讀」聽多次再試。")
+                                feedback[key] = L("\(verdict)（\(p)%）聽到：\(said)")
                             }
                         }
                     }
-                    if use { small("拎去用") { model.usePrepared(l); close() } }
+                    if use { small(L("拎去用")) { model.usePrepared(l); close() } }
             }
             if mic.on == key, !mic.live.isEmpty {
-                Text("聽到：\(mic.live)").font(.footnote).foregroundStyle(.yellow)
+                Text(L("聽到：\(mic.live)")).font(.footnote).foregroundStyle(.yellow)
             } else if let f = feedback[key] {
                 Text(f).font(.footnote).foregroundStyle(.white)
             }

@@ -39,15 +39,24 @@ struct ContentView: View {
     @State private var home = !UserDefaults.standard.bool(forKey: K.openTranslator)
         && !["COURSE_STUB", "LEARN_STUB", "PREP_STUB"].contains { ProcessInfo.processInfo.environment[$0] == "1" }
 
+    /// build 45: every page redraws in the new language / script when they change in 設定
+    @AppStorage(K.myLang) private var myLang = ""
+    @AppStorage(K.script) private var script = ""
+    @AppStorage(K.mandarin) private var mandarin = ""
+
     var body: some View {
         ZStack {
-            if home {
-                HomeView(open: open, history: { showHistory = true }, settings: { showSettings = true })
-                    .transition(.move(edge: .leading))
-            } else {
-                pages.transition(.move(edge: .trailing))
+            Group {
+                if home {
+                    HomeView(open: open, history: { showHistory = true }, settings: { showSettings = true })
+                        .transition(.move(edge: .leading))
+                } else {
+                    pages.transition(.move(edge: .trailing))
+                }
             }
+            .id(myLang + script + mandarin)
         }
+        .onChange(of: myLang) { _, _ in model.stopMic(); model.speaker.stop() }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showHistory) { HistoryView() }
         .onChange(of: scenePhase) { _, ph in if ph == .active { model.jumpToEnd += 1 } }
@@ -127,10 +136,10 @@ struct ContentView: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .overlay(alignment: .topTrailing) {
-            PageButton(title: "會話準備", forward: true) { go(1) }.padding(.trailing, 14).padding(.top, 10)
+            PageButton(title: L("會話準備"), forward: true) { go(1) }.padding(.trailing, 14).padding(.top, 10)
         }
         .overlay(alignment: .topLeading) {
-            PageButton(title: "主頁", forward: false) { goHome() }.padding(.leading, 14).padding(.top, 10)
+            PageButton(title: L("主頁"), forward: false) { goHome() }.padding(.leading, 14).padding(.top, 10)
         }
     }
 
@@ -140,13 +149,13 @@ struct ContentView: View {
                 iconToggle(autoSpeak ? "speaker.wave.2.fill" : "speaker.slash", on: autoSpeak) { autoSpeak.toggle() }
                 iconToggle("arrow.up.arrow.down", on: !flat) { flat.toggle() }
                 Menu {
-                    Picker("主題", selection: $topic) {
+                    Picker(L("主題"), selection: $topic) {
                         ForEach(Topics.list, id: \.id) { Text($0.label).tag($0.id) }
                     }
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "tag")
-                        Text(Topics.list.first { $0.id == topic }?.label ?? "主題").lineLimit(1)
+                        Text(Topics.list.first { $0.id == topic }?.label ?? L("主題")).lineLimit(1)
                     }
                     .font(.footnote.weight(.medium))
                     .padding(.horizontal, 12).frame(height: 34)
@@ -197,13 +206,13 @@ struct HalfView: View {
     // read so the view redraws when either side's language changes
     @AppStorage(K.capSize) private var capSize = 13.0
     @AppStorage(K.flat) private var flatHeader = false
-    @AppStorage(K.langTop) private var langTop = "ja"
-    @AppStorage(K.langBottom) private var langBottom = "yue"
-    private var L: Lang { _ = langTop; _ = langBottom; return side.lang }
+    @AppStorage(K.myLang) private var myLang = ""
+    @AppStorage(K.script) private var script = ""
+    private var sl: Lang { _ = myLang; _ = script; return side.lang }
     /// show kana over a Japanese text to someone who does not speak Japanese
     private func ruby(_ text: String, isJa: Bool, _ m: Msg, size: CGFloat, white: CGFloat) -> some View {
         Group {
-            if isJa && L != .ja {
+            if isJa && sl != .ja {
                 RubyText(text: text, rb: m.rb, size: size, color: UIColor(white: white, alpha: 1))
             } else {
                 Text(text).font(.subheadline).foregroundStyle(Color(white: white))
@@ -264,7 +273,7 @@ struct HalfView: View {
             // shrank the list and the row with the field could scroll away, taking the keyboard with it
             if let m = editing { editor(m) } else { inputBar }
             if let s = soft {
-                SoftKeyboard(lang: L, text: s == "edit" ? $editText : $input, accent: accent,
+                SoftKeyboard(lang: sl, text: s == "edit" ? $editText : $input, accent: accent,
                              onDone: { if s == "edit" { saveEdit() } else { send() } },
                              onHide: { if s == "edit" { editing = nil }; soft = nil },
                              onMic: { if s == "edit" { editing = nil }; soft = nil; model.tapMic(side) })
@@ -293,22 +302,12 @@ struct HalfView: View {
 
     private var header: some View {
         HStack {
-            Menu {
-                ForEach(Lang.allCases) { l in
-                    Button { side.setLang(l); langTop = Side.jp.lang.rawValue; langBottom = Side.hk.lang.rawValue } label: {
-                        if l == L { Label(l.name, systemImage: "checkmark") } else { Text(l.name) }
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(L.name)
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
-                }
+            // build 45: the other person always speaks Japanese, I speak 「我嘅語言」 (設定): no picker here
+            Text(sl.name)
                 .font(.footnote.weight(.semibold))
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .background(accent.opacity(0.18), in: Capsule())
                 .foregroundStyle(accent)
-            }
             Spacer()
             HStack(spacing: 5) {
                 if recording { Circle().fill(Color.red).frame(width: 7, height: 7) }
@@ -348,7 +347,7 @@ struct HalfView: View {
                     }
                     .buttonStyle(.plain)
                 } else {
-                    LangField(text: $input, lang: L, placeholder: side.placeholder, focused: $focused, onSubmit: send)
+                    LangField(text: $input, lang: sl, placeholder: side.placeholder, focused: $focused, onSubmit: send)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 if !input.isEmpty {
@@ -403,7 +402,7 @@ struct HalfView: View {
     private func editor(_ m: Msg) -> some View {
         // what was said is in this side's language; a translation shown here is too
         VStack(alignment: .leading, spacing: 10) {
-            Text(editField == "src" ? L.t("聞き取りを修正", "改返講咗乜", "Fix what was heard") : L.t("翻訳を修正", "改翻譯", "Fix the translation"))
+            Text(editField == "src" ? sl.t("聞き取りを修正", "改返講咗乜", "Fix what was heard") : sl.t("翻訳を修正", "改翻譯", "Fix the translation"))
                 .font(.caption.weight(.semibold)).foregroundStyle(accent)
             Group {
                 if useSoft {
@@ -413,17 +412,17 @@ struct HalfView: View {
                         Spacer(minLength: 0)
                     }
                 } else {
-                    LangField(text: $editText, lang: L, placeholder: "", focused: $editFocused, returnKey: .done, onSubmit: saveEdit)
+                    LangField(text: $editText, lang: sl, placeholder: "", focused: $editFocused, returnKey: .done, onSubmit: saveEdit)
                 }
             }
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .padding(.horizontal, 12)
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
             HStack {
-                Button(L.t("やめる", "取消", "Cancel")) { editFocused = false; soft = nil; editing = nil }
+                Button(sl.t("やめる", "取消", "Cancel")) { editFocused = false; soft = nil; editing = nil }
                     .foregroundStyle(Theme.muted)
                 Spacer()
-                Button(editField == "src" ? L.t("再翻訳", "重新翻譯", "Translate again") : L.t("保存", "儲存", "Save"), action: saveEdit)
+                Button(editField == "src" ? sl.t("再翻訳", "重新翻譯", "Translate again") : sl.t("保存", "儲存", "Save"), action: saveEdit)
                     .font(.body.weight(.semibold))
                     .padding(.horizontal, 16).padding(.vertical, 8)
                     .background(accent, in: Capsule())
@@ -463,7 +462,7 @@ struct HalfView: View {
         if m.skipped == true {
             HStack(spacing: 6) {
                 Image(systemName: "ellipsis.bubble").font(.caption2)
-                Text("\(m.src)　" + L.t("（相槌・翻訳なし）", "（應聲，已略過）", "(acknowledgement, skipped)")).font(.caption)
+                Text("\(m.src)　" + sl.t("（相槌・翻訳なし）", "（應聲，已略過）", "(acknowledgement, skipped)")).font(.caption)
             }
             .foregroundStyle(Theme.faint)
             .frame(maxWidth: .infinity, alignment: .center)
@@ -473,9 +472,9 @@ struct HalfView: View {
                 Text(m.src).font(.body.weight(.medium)).foregroundStyle(.white)
                 if !m.out.isEmpty { ruby(m.out, isJa: m.outLang == .ja, m, size: 15, white: 0.70) }
                 if m.done && !m.guess.isEmpty {
-                    warning(L.t("聞き取りが不確か。たぶん：", "可能聽錯，AI 估你講：", "May be misheard. Probably: ") + m.guess)
+                    warning(sl.t("聞き取りが不確か。たぶん：", "可能聽錯，AI 估你講：", "May be misheard. Probably: ") + m.guess)
                 }
-                if !m.yue.isEmpty { caption("回譯", m.yue) }
+                if !m.yue.isEmpty { caption(L("回譯"), m.yue) }
                 if !m.en.isEmpty { caption("EN", m.en) }
                 if m.done {
                     HStack {
@@ -498,7 +497,7 @@ struct HalfView: View {
                     .foregroundStyle(m.done ? .white : Theme.muted)
                 ruby(m.src, isJa: m.srcLang == .ja, m, size: 15, white: 0.62)
                 if m.done && !m.guess.isEmpty {
-                    warning(L.t("音声認識が不確かです", "對方講嘅可能聽錯：" + m.guess, "Speech may be misheard: " + m.guess))
+                    warning(sl.t("音声認識が不確かです", "對方講嘅可能聽錯：" + m.guess, "Speech may be misheard: " + m.guess))
                 }
                 if m.done && !m.out.isEmpty {
                     HStack(spacing: 4) {
@@ -534,6 +533,9 @@ struct SettingsView: View {
     @AppStorage(K.record) private var record = true
     @AppStorage(K.openTranslator) private var openTranslator = false
     @AppStorage(K.extras) private var extras = true
+    @AppStorage(K.myLang) private var myLang = Me.lang.rawValue
+    @AppStorage(K.script) private var script = "hant"
+    @AppStorage(K.mandarin) private var mandarin = "tw"
     @AppStorage(K.custom) private var custom = ""
     @AppStorage(K.note) private var note = ""
     @FocusState private var noteFocused: Bool
@@ -546,85 +548,108 @@ struct SettingsView: View {
                     SecureField("sk-ant-...", text: $apiKey).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .onAppear { apiKey = APIKey.value }
                         .onChange(of: apiKey) { _, v in APIKey.value = v }
-                } header: { Text("Anthropic API key") } footer: { Text("存喺 iPhone 嘅鑰匙圈（Keychain），只會直接傳去 Anthropic。") }
-                Section("翻譯") {
-                    Picker("翻譯模型", selection: $modelId) {
-                        Text("Claude Opus 5.5（最準）").tag("claude-opus-5-5")
+                } header: { Text("Anthropic API key") } footer: { Text(L("存喺 iPhone 嘅鑰匙圈（Keychain），只會直接傳去 Anthropic。")) }
+                Section {
+                    // build 45: the other person always speaks Japanese; this is the user's own language
+                    Picker(L("我嘅語言"), selection: $myLang) {
+                        Text("廣東話").tag("yue")
+                        Text(script == "hans" ? "国语（普通话）" : "國語（普通話）").tag("zh")
+                        Text("English").tag("en")
+                    }
+                    if myLang != "en" {
+                        Picker(L("字體"), selection: $script) {
+                            Text("繁體").tag("hant")
+                            Text("简体").tag("hans")
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    if myLang == "zh" {
+                        Picker(L("國語口音（聽寫同讀音）"), selection: $mandarin) {
+                            Text(L("台灣")).tag("tw")
+                            Text(L("中國大陸")).tag("cn")
+                        }
+                    }
+                } footer: { Text(L("對方一律講日文。翻譯、字幕、會話準備、學日文都會用你揀嘅語言。")) }
+                Section(L("翻譯")) {
+                    Picker(L("翻譯模型"), selection: $modelId) {
+                        Text(L("Claude Opus 5.5（最準）")).tag("claude-opus-5-5")
                         Text("Claude Sonnet 5.5").tag("claude-sonnet-5-5")
-                        Text("Claude Haiku 5.5（最快最平）").tag("claude-haiku-5-5")
+                        Text(L("Claude Haiku 5.5（最快最平）")).tag("claude-haiku-5-5")
                     }
-                    Picker("思考程度", selection: $effort) {
-                        Text("最準（深入思考）").tag("high")
-                        Text("準確優先").tag("medium")
-                        Text("速度優先").tag("low")
+                    Picker(L("思考程度"), selection: $effort) {
+                        Text(L("最準（深入思考）")).tag("high")
+                        Text(L("準確優先")).tag("medium")
+                        Text(L("速度優先")).tag("low")
                     }
-                    Toggle("日文加五十音讀音，我講廣東話嘅句加回譯同英文對照", isOn: $extras)
+                    Toggle(myLang == "en" ? L("日文加五十音讀音，我講嘅句加回譯") : L("日文加五十音讀音，我講廣東話嘅句加回譯同英文對照"), isOn: $extras)
                 }
                 Section {
-                    Toggle("開 App 直接去翻譯頁", isOn: $openTranslator)
+                    Toggle(L("開 App 直接去翻譯頁"), isOn: $openTranslator)
                 } footer: {
-                    Text("開咗：一開 App 就係翻譯頁，唔經主頁。熄咗（預設）：一開 App 係主頁，撳格仔去各個功能，每頁左上角「‹ 主頁」返嚟。")
+                    Text(L("開咗：一開 App 就係翻譯頁，唔經主頁。熄咗（預設）：一開 App 係主頁，撳格仔去各個功能，每頁左上角「‹ 主頁」返嚟。"))
                 }
                 Section {
-                    Toggle("有耳機都用喇叭讀出（俾對方聽）", isOn: $airpods)
+                    Toggle(L("有耳機都用喇叭讀出（俾對方聽）"), isOn: $airpods)
                 } footer: {
-                    Text("戴住耳機（AirPods 或有線）時，所有聲都喺耳機播。開咗呢個：喺翻譯頁，俾對方（上面）嘅日文翻譯會改喺電話喇叭讀出，俾你嘅照樣喺耳機。咪一律用電話本身嘅咪。")
+                    Text(L("戴住耳機（AirPods 或有線）時，所有聲都喺耳機播。開咗呢個：喺翻譯頁，俾對方（上面）嘅日文翻譯會改喺電話喇叭讀出，俾你嘅照樣喺耳機。咪一律用電話本身嘅咪。"))
                 }
-                Section("講嘢") {
-                    Picker("停頓幾耐先翻譯", selection: $silence) {
-                        Text("1.5 秒").tag(1.5)
-                        Text("3 秒").tag(3.0)
-                        Text("5 秒").tag(5.0)
-                        Text("唔自動，自己撳停").tag(0.0)
+                Section(L("講嘢")) {
+                    Picker(L("停頓幾耐先翻譯"), selection: $silence) {
+                        Text(L("1.5 秒")).tag(1.5)
+                        Text(L("3 秒")).tag(3.0)
+                        Text(L("5 秒")).tag(5.0)
+                        Text(L("唔自動，自己撳停")).tag(0.0)
                     }
                     VStack(alignment: .leading) {
-                        Text("讀出語速：\(rate < 0.42 ? "慢" : rate > 0.56 ? "快" : "正常")")
+                        Text(L("讀出語速：\(rate < 0.42 ? L("慢") : rate > 0.56 ? L("快") : L("正常"))"))
                         HStack {
-                            Text("慢").font(.caption)
+                            Text(L("慢")).font(.caption)
                             Slider(value: $rate, in: 0.3...0.65, step: 0.025)
-                            Text("快").font(.caption)
+                            Text(L("快")).font(.caption)
                         }
                     }
                     VStack(alignment: .leading) {
-                        Text("回譯同英文字體大小")
+                        Text(L("回譯同英文字體大小"))
                         HStack {
                             Text("A").font(.caption)
                             Slider(value: $capSize, in: 11...24, step: 1)
                             Text("A").font(.title3)
                         }
                         HStack(spacing: 6) {
-                            Text("回譯").font(.system(size: capSize * 0.85, weight: .semibold)).foregroundStyle(.secondary)
-                            Text("我想買兩個").font(.system(size: capSize))
+                            Text(L("回譯")).font(.system(size: capSize * 0.85, weight: .semibold)).foregroundStyle(.secondary)
+                            Text(L("我想買兩個")).font(.system(size: capSize))
                         }
                     }
-                    Toggle("自動錄低每句原聲", isOn: $record)
+                    Toggle(L("自動錄低每句原聲"), isOn: $record)
                     HStack {
-                        Button("🔊 試日文") { model.speaker.speak("こんにちは。翻訳アプリのテストです。", side: .jp, lang: .ja) }
+                        Button(L("🔊 試日文")) { model.speaker.speak("こんにちは。翻訳アプリのテストです。", side: .jp, lang: .ja) }
                         Spacer()
-                        Button("🔊 試廣東話") { model.speaker.speak("你好，呢個係翻譯App嘅試聲。", side: .hk, lang: .yue) }
-                        Spacer()
-                        Button("🔊 試英文") { model.speaker.speak("Hello, this is a test of the translator app.", side: .jp, lang: .en) }
+                        Button("🔊 " + Me.lang.label) {
+                            let me = Me.lang
+                            let t = me == .en ? "Hello, this is a test of the translator app." : me == .zh ? "你好，這是翻譯App的語音測試。" : "你好，呢個係翻譯App嘅試聲。"
+                            model.speaker.speak(Strs.script(t), side: .hk, lang: me)
+                        }
                     }.buttonStyle(.borderless)
-                    Text("聲音：日文 \(model.speaker.voice(for: .ja)?.name ?? "搵唔到")　粵語 \(model.speaker.voice(for: .yue)?.name ?? "搵唔到")　英文 \(model.speaker.voice(for: .en)?.name ?? "搵唔到")")
+                    Text(L("聲音：日文 \(model.speaker.voice(for: .ja)?.name ?? L("搵唔到"))　\(Me.lang.label) \(model.speaker.voice(for: Me.lang)?.name ?? L("搵唔到"))"))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
-                    TextField("例如：二手車買賣", text: $custom)
-                } header: { Text("自己輸入主題") } footer: { Text("主題揀「✏️ 自己輸入」先會用。") }
+                    TextField(L("例如：二手車買賣"), text: $custom)
+                } header: { Text(L("自己輸入主題")) } footer: { Text(L("主題揀「✏️ 自己輸入」先會用。")) }
                 Section {
                     TextEditor(text: $note).frame(minHeight: 90).focused($noteFocused)
-                } header: { Text("補充資料（可以唔填）") } footer: { Text("品牌、產品名、店名、人名等，每次翻譯都會參考。") }
+                } header: { Text(L("補充資料（可以唔填）")) } footer: { Text(L("品牌、產品名、店名、人名等，每次翻譯都會參考。")) }
                     .id("note")
-                Section { Text("iOS 版 \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))").foregroundStyle(.secondary) }
+                Section { Text(L("iOS 版") + " \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))").foregroundStyle(.secondary) }
             }
             // the box sat behind the keyboard while typing in it (build 33): bring it up once the keyboard is in
             .onChange(of: noteFocused) { _, f in
                 if f { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { withAnimation { proxy.scrollTo("note", anchor: .center) } } }
             }
           }
-            .navigationTitle("設定")
+            .navigationTitle(L("設定"))
             .scrollDismissesKeyboard(.interactively)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("完成")) { dismiss() } } }
             .keyboardDoneButton()
         }
     }
@@ -633,7 +658,7 @@ struct SettingsView: View {
 /// which page is showing: the translator, or 會話準備 (swipe left/right); tap a dot to go there
 struct PageDots: View {
     let page: Int
-    static let names = ["翻譯", "會話準備", "字幕", "學日文", "日文課程"]
+    static var names: [String] { [L("翻譯"), L("會話準備"), L("字幕"), L("學日文"), L("日文課程")] }
     var body: some View {
         HStack(spacing: 6) {
             ForEach(0..<Self.names.count, id: \.self) { i in
@@ -641,7 +666,7 @@ struct PageDots: View {
                     .frame(width: i == page ? 14 : 6, height: 6)
             }
         }
-        .accessibilityLabel("第 \(page + 1) 頁：\(Self.names[page])")
+        .accessibilityLabel(L("第 \(page + 1) 頁：\(Self.names[page])"))
     }
 }
 

@@ -105,14 +105,14 @@ final class AppModel: ObservableObject {
             }, onEnd: { [weak self] err in
                 guard let self, self.active == side else { return }
                 // the recognizer stopped by itself (about a minute, or an error): use what we have
-                if let err { self.note = "語音識別：\(err)" }
+                if let err { self.note = L("語音識別：\(err)") }
                 self.finish(side)
             })
             status[side] = side.listen
         } catch {
             active = nil
             status[side] = nil
-            note = "開唔到咪：\(error.localizedDescription)"
+            note = L("開唔到咪：\(error.localizedDescription)")
         }
     }
 
@@ -162,7 +162,7 @@ final class AppModel: ObservableObject {
     func translate(_ side: Side, _ raw: String, clip: String? = nil) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { Clips.delete(clip); return }
-        guard !translating else { note = "翻譯緊，等一陣"; Clips.delete(clip); return }
+        guard !translating else { note = L("翻譯緊，等一陣"); Clips.delete(clip); return }
         splitIfStale()
         var m = Msg(from: side, src: text)
         m.lang = side.lang
@@ -194,12 +194,13 @@ final class AppModel: ObservableObject {
                     save()
                     return
                 }
-                update(id) { $0.out = g.out; $0.guess = g.guess; $0.done = true }
+                let out = m.outLang.chinese ? Strs.script(g.out) : g.out
+                update(id) { $0.out = out; $0.guess = g.guess; $0.done = true }
                 save()
-                if d.flag(K.speak, true) { speaker.speak(g.out, side: side.other, lang: m.outLang, toOther: true) }
+                if d.flag(K.speak, true) { speaker.speak(out, side: side.other, lang: m.outLang, toOther: true) }
                 enrich(id)
             } catch {
-                update(id) { $0.out = "（翻譯失敗：\(error.localizedDescription)）"; $0.done = true; $0.failed = true }
+                update(id) { $0.out = L("（翻譯失敗：\(error.localizedDescription)）"); $0.done = true; $0.failed = true }
                 save()
                 translating = false
                 status[side] = nil
@@ -214,7 +215,7 @@ final class AppModel: ObservableObject {
 
     /// fix what was heard, then translate again
     func retranslate(_ id: UUID, src: String) {
-        guard !translating, let i = history.firstIndex(where: { $0.id == id }) else { note = "翻譯緊，等一陣再改"; return }
+        guard !translating, let i = history.firstIndex(where: { $0.id == id }) else { note = L("翻譯緊，等一陣再改"); return }
         let s = src.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return }
         history[i].src = s; history[i].out = ""; history[i].guess = ""; history[i].yue = ""; history[i].en = ""; history[i].rb = nil
@@ -235,8 +236,10 @@ final class AppModel: ObservableObject {
         guard d.flag(K.extras, true), let m = history.first(where: { $0.id == id }) else { return }
         let ja = m.jaText ?? ""
         let wantRb = !ja.isEmpty && ja.range(of: "\\p{Han}", options: .regularExpression) != nil
-        let wantBack = m.srcLang == .yue && !m.out.isEmpty
-        let wantEn = wantBack && m.outLang != .en
+        // what I said (in my language) and its Japanese: a back-translation into my language, and English for
+        // Cantonese and Mandarin speakers (an English speaker's back-translation already is English)
+        let wantBack = m.srcLang != .ja && !m.out.isEmpty
+        let wantEn = wantBack && m.srcLang.chinese
         guard wantRb || wantBack else { return }
         var parts: [String] = []
         var keys: [String] = []
@@ -248,7 +251,7 @@ final class AppModel: ObservableObject {
         }
         if wantBack {
             prompt += "\(m.outLang.english) text B:\n\(m.out)\n\n"
-            parts.append("\"yue\": translate text B back into Hong Kong Cantonese (Traditional Chinese, colloquial), faithfully and literally enough that a Cantonese speaker can check whether it says what was meant, including its politeness level.")
+            parts.append("\"yue\": translate text B back into \(m.srcLang.writing), faithfully and literally enough that the speaker can check whether it says what was meant, including its politeness level.")
             keys.append("\"yue\": \"...\"")
             if wantEn {
                 parts.append("\"en\": the same check of text B in English.")
@@ -265,7 +268,7 @@ final class AppModel: ObservableObject {
                let o = try? JSONSerialization.jsonObject(with: Data(raw[a...b].utf8)) as? [String: Any] { j = o }
             update(id) { m in
                 guard m.out == out else { return }
-                if wantBack { m.yue = (j["yue"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+                if wantBack { m.yue = Strs.script((j["yue"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) }
                 if wantEn { m.en = (j["en"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
             }
             if wantRb {
@@ -305,19 +308,20 @@ final class AppModel: ObservableObject {
     func summarize(_ convoID: UUID?) async throws {
         let msgs = convoID.flatMap { id in convos.first { $0.id == id }?.msgs } ?? history.filter { $0.done && !$0.failed && $0.skipped != true }
         guard !msgs.isEmpty else { return }
-        let lines = msgs.map { "講" + $0.srcLang.label + "嘅人：" + $0.src + "（譯：" + $0.out + "）" }.joined(separator: "\n")
+        let lines = msgs.map { $0.srcLang.english + " speaker: " + $0.src + " (translated: " + $0.out + ")" }.joined(separator: "\n")
+        let me = Me.lang
         let prompt = """
-        Below is a conversation between people speaking different languages (Japanese, Hong Kong Cantonese or English), through an interpreter.
+        Below is a conversation between a Japanese speaker and a \(me.english) speaker, through an interpreter.
 
         <conversation>
         \(lines)
         </conversation>
 
-        Write a short summary for the Cantonese speaker, in colloquial Hong Kong Cantonese (Traditional Chinese).
+        Write a short summary for the \(me.english) speaker, in \(me.writing).
         Use these headings, and leave out any that has nothing:
-        重點：the main points, as short bullets
-        傾好咗：anything agreed, with exact prices, quantities, dates, times, names and places
-        跟進：things someone still has to do
+        \(L("重點："))the main points, as short bullets
+        \(L("傾好咗："))anything agreed, with exact prices, quantities, dates, times, names and places
+        \(L("跟進："))things someone still has to do
         Reply with the summary only.
         """
         let s = try await Claude.stream(prompt, model: d.str(K.model, "claude-opus-5-5"), effort: "low", onText: { _ in })
@@ -330,15 +334,15 @@ final class AppModel: ObservableObject {
     }
 
     func transcript(msgs: [Msg], summary: String, date: Date) -> String {
-        let f = DateFormatter(); f.dateFormat = "yyyy年M月d日 HH:mm"
+        let f = DateFormatter(); f.dateFormat = L("yyyy年M月d日 HH:mm")
         let t2 = DateFormatter(); t2.dateFormat = "HH:mm:ss"
         let end = msgs.compactMap(\.at).max() ?? date
-        var t = "翻譯 對話記錄 \(f.string(from: date)) – \(t2.string(from: end))\n"
-        if !summary.isEmpty { t += "\n【摘要】\n\(summary)\n" }
-        t += "\n【對話】\n"
+        var t = L("翻譯 對話記錄 \(f.string(from: date)) – \(t2.string(from: end))\n")
+        if !summary.isEmpty { t += L("\n【摘要】\n\(summary)\n") }
+        t += L("\n【對話】\n")
         for m in msgs {
             let at = m.at.map { "[\(t2.string(from: $0))] " } ?? ""
-            t += at + m.srcLang.short + "：" + m.src + (m.audio != nil ? "　（錄音：\(m.audio!)）" : "") + "\n　→ " + m.out + "\n"
+            t += at + m.srcLang.short + "：" + m.src + (m.audio != nil ? L("　（錄音：\(m.audio!)）") : "") + "\n　→ " + m.out + "\n"
         }
         return t
     }

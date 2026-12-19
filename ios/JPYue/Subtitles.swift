@@ -18,10 +18,9 @@ final class SubtitleModel: ObservableObject {
     /// what the mic is doing, always shown while running
     @Published var status = ""
     @Published var level: Float = 0
-    @AppStorage("subSrc") var srcRaw = "ja"
-    @AppStorage("subDst") var dstRaw = "yue"
-    var src: Lang { Lang(rawValue: srcRaw) ?? .ja }
-    var dst: Lang { Lang(rawValue: dstRaw) ?? .yue }
+    /// build 45: always hears Japanese, and writes it in 「我嘅語言」
+    var src: Lang { .ja }
+    var dst: Lang { Me.lang }
 
     private let speech = SpeechInput()
     /// how much of the recognizer's text is already sent for translation
@@ -52,8 +51,8 @@ final class SubtitleModel: ObservableObject {
             let t = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
             Task { @MainActor in
                 guard let self, self.running else { return }
-                if t == .began { self.status = "俾電話或者其他 app 打斷咗，等緊…" }
-                if t == .ended { self.status = "重新開始收音…"; self.listen() }
+                if t == .began { self.status = L("俾電話或者其他 app 打斷咗，等緊…") }
+                if t == .ended { self.status = L("重新開始收音…"); self.listen() }
             }
         }
     }
@@ -63,7 +62,7 @@ final class SubtitleModel: ObservableObject {
     func start() {
         starting = true
         note = ""
-        status = "準備緊咪…"
+        status = L("準備緊咪…")
         Task {
             if let err = await SpeechInput.askPermission() { note = err; status = ""; starting = false; return }
             guard starting else { return }
@@ -84,11 +83,11 @@ final class SubtitleModel: ObservableObject {
                 let quiet = Date().timeIntervalSince(self.loudAt)
                 let since = Date().timeIntervalSince(self.startedAt)
                 if quiet > 6 {
-                    self.status = "咪收唔到聲：將電話放近啲個喇叭，或者開大聲啲"
+                    self.status = L("咪收唔到聲：將電話放近啲個喇叭，或者開大聲啲")
                 } else if !self.heard && since > 6 {
-                    self.status = "聽到聲，但認唔到\(self.src.label)：檢查下上面揀嘅語言啱唔啱"
+                    self.status = L("聽到聲，但認唔到\(self.src.label)：檢查下上面揀嘅語言啱唔啱")
                 } else {
-                    self.status = "收緊音（\(self.src.label)）"
+                    self.status = L("收緊音（\(self.src.label)）")
                 }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
@@ -138,15 +137,15 @@ final class SubtitleModel: ObservableObject {
                 if !self.heard && Date().timeIntervalSince(self.startedAt) < 3 { self.quickEnds += 1 }
                 if self.quickEnds >= 3 {
                     self.stop()
-                    self.note = "語音識別開唔到：\(err ?? "冇回應")。試下關咗字幕再開，或者去 iPhone 設定 → 一般 → 鍵盤，開「啟用聽寫」"
+                    self.note = L("語音識別開唔到：\(err ?? L("冇回應"))。試下關咗字幕再開，或者去 iPhone 設定 → 一般 → 鍵盤，開「啟用聽寫」")
                     return
                 }
-                if let err { self.note = "語音識別：\(err)，重新開始緊" }
+                if let err { self.note = L("語音識別：\(err)，重新開始緊") }
                 Task { try? await Task.sleep(nanoseconds: 300_000_000); if self.running { self.listen() } }
             })
         } catch {
             stop()
-            note = "開唔到咪：\(error.localizedDescription)"
+            note = L("開唔到咪：\(error.localizedDescription)")
         }
     }
 
@@ -247,7 +246,7 @@ final class SubtitleModel: ObservableObject {
                     if let j = self.lines.firstIndex(where: { $0.id == id }) { self.lines[j].out = t }
                 }
             } catch {
-                if let j = lines.firstIndex(where: { $0.id == id }) { lines[j].out = "（翻譯失敗：\(error.localizedDescription)）" }
+                if let j = lines.firstIndex(where: { $0.id == id }) { lines[j].out = L("（翻譯失敗：\(error.localizedDescription)）") }
             }
             working = false
             next()
@@ -272,15 +271,15 @@ struct SubtitleView: View {
         VStack(spacing: 0) {
             // page buttons in the top corners, like the other pages; the languages on their own row below
             HStack {
-                PageButton(title: "主頁", forward: false) { m.stop(); onBack() }
+                PageButton(title: L("主頁"), forward: false) { m.stop(); onBack() }
                 Spacer()
-                PageButton(title: "學日文", forward: true) { m.stop(); onNext() }
+                PageButton(title: L("學日文"), forward: true) { m.stop(); onNext() }
             }
             .padding(.horizontal, 14).padding(.top, 10)
             HStack(spacing: 10) {
-                langMenu($m.srcRaw)
+                langChip(m.src)
                 Image(systemName: "arrow.right").font(.caption).foregroundStyle(Theme.muted)
-                langMenu($m.dstRaw)
+                langChip(m.dst)
                 Spacer()
                 if !m.lines.isEmpty {
                     ShareLink(item: m.transcript) {
@@ -300,9 +299,9 @@ struct SubtitleView: View {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         if m.lines.isEmpty && !m.running {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("字幕模式").font(.title3.weight(.semibold))
-                                Text("撳下面個掣開始，app 會一直聽，逐段翻譯做字幕，唔會讀出。")
-                                Text("聽 podcast：用電話喇叭或者另一部機播。戴住耳機播嘅話，咪聽唔到。")
+                                Text(L("字幕模式")).font(.title3.weight(.semibold))
+                                Text(L("撳下面個掣開始，app 會一直聽，逐段翻譯做字幕，唔會讀出。"))
+                                Text(L("聽 podcast：用電話喇叭或者另一部機播。戴住耳機播嘅話，咪聽唔到。"))
                             }
                             .font(.subheadline).foregroundStyle(Theme.muted)
                             .padding(.top, 40)
@@ -345,7 +344,7 @@ struct SubtitleView: View {
             Button { m.toggle() } label: {
                 HStack(spacing: 8) {
                     Image(systemName: m.running ? "stop.fill" : "captions.bubble.fill")
-                    Text(m.running ? "停止" : (m.status.isEmpty ? "開始字幕" : "準備緊…"))
+                    Text(m.running ? L("停止") : (m.status.isEmpty ? L("開始字幕") : L("準備緊…")))
                 }
                 .font(.headline)
                 .frame(maxWidth: .infinity).frame(height: 54)
@@ -361,23 +360,12 @@ struct SubtitleView: View {
         .overlay(alignment: .bottom) { PageDots(page: 2).padding(.bottom, 2) }
     }
 
-    private func langMenu(_ b: Binding<String>) -> some View {
-        Menu {
-            ForEach(Lang.allCases) { l in
-                Button { if !m.running { b.wrappedValue = l.rawValue } } label: {
-                    if l.rawValue == b.wrappedValue { Label(l.label, systemImage: "checkmark") } else { Text(l.label) }
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(Lang(rawValue: b.wrappedValue)?.label ?? "")
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
-            }
+    private func langChip(_ l: Lang) -> some View {
+        Text(l.label)
             .font(.subheadline.weight(.semibold))
             .padding(.horizontal, 12).frame(height: 36)
             .background(Theme.card, in: Capsule())
             .foregroundStyle(.white)
-        }
-        .disabled(m.running)
     }
+
 }

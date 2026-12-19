@@ -18,13 +18,13 @@ struct CourseLesson: Identifiable, Hashable {
 
 enum Syllabus {
     static let levels = ["N5", "N4", "N3", "N2", "N1"]
-    static let levelNote: [String: String] = [
-        "N5": "入門：平假名片假名、基本句型、日常生字",
-        "N4": "初級：普通形、て形應用、條件、授受、敬語入門",
-        "N3": "中級：日常同新聞常用表達、推測、限定",
-        "N2": "中高級：商務同文章常用文法",
-        "N1": "高級：書面語、正式場合、評論文章",
-    ]
+    static var levelNote: [String: String] { [
+        "N5": L("入門：平假名片假名、基本句型、日常生字"),
+        "N4": L("初級：普通形、て形應用、條件、授受、敬語入門"),
+        "N3": L("中級：日常同新聞常用表達、推測、限定"),
+        "N2": L("中高級：商務同文章常用文法"),
+        "N1": L("高級：書面語、正式場合、評論文章"),
+    ] }
 
     /// "title|theme|grammar;grammar;..."
     private static let raw: [String: [String]] = [
@@ -319,9 +319,9 @@ enum CoursePrompt {
     }
 
     static func decode<T: Decodable>(_ raw: String, _ t: T.Type) throws -> T {
-        guard let a = raw.firstIndex(of: "{"), let b = raw.lastIndex(of: "}") else { throw ClaudeError.http("AI 回覆格式唔啱，再試一次") }
+        guard let a = raw.firstIndex(of: "{"), let b = raw.lastIndex(of: "}") else { throw ClaudeError.http(L("AI 回覆格式唔啱，再試一次")) }
         do { return try JSONDecoder().decode(t, from: Data(raw[a...b].utf8)) }
-        catch { throw ClaudeError.http("AI 回覆格式唔啱，再試一次") }
+        catch { throw ClaudeError.http(L("AI 回覆格式唔啱，再試一次")) }
     }
 
     static func ask(_ prompt: String, stub: String) async throws -> String {
@@ -460,12 +460,12 @@ final class CourseModel: ObservableObject {
             let raw = try await CoursePrompt.ask(CoursePrompt.lesson(l, earlier: earlierWords(before: l.id)), stub: CoursePrompt.stubLessonOrEmpty)
             var c = try CoursePrompt.decode(raw, LessonContent.self)
             c.quiz = c.quiz.filter { $0.choices.count >= 2 && $0.answer >= 0 && $0.answer < $0.choices.count }
-            guard !c.vocab.isEmpty, !c.grammar.isEmpty else { throw ClaudeError.http("AI 寫唔齊呢課，再試一次") }
+            guard !c.vocab.isEmpty, !c.grammar.isEmpty else { throw ClaudeError.http(L("AI 寫唔齊呢課，再試一次")) }
             objectWillChange.send()
             contents[l.id] = c
             CourseStore.write(c, "lesson-\(l.id).json")
             addCards(l, c)
-        } catch { msg = "整唔到呢課：\(error.localizedDescription)" }
+        } catch { msg = L("整唔到呢課：\(error.localizedDescription)") }
     }
 
     func moreWords(_ l: CourseLesson) async {
@@ -486,7 +486,7 @@ final class CourseModel: ObservableObject {
                 CourseStore.write(c, "lesson-\(l.id).json")
             }
             addCards(l, c)
-        } catch { msg = "加唔到生字：\(error.localizedDescription)" }
+        } catch { msg = L("加唔到生字：\(error.localizedDescription)") }
     }
 
     func makeTest(_ level: String) async {
@@ -499,11 +499,11 @@ final class CourseModel: ObservableObject {
             let raw = try await CoursePrompt.ask(CoursePrompt.test(level: level, grammar: ls.flatMap(\.grammar), words: words), stub: CoursePrompt.stubTestOrEmpty)
             var t = try CoursePrompt.decode(raw, LevelTest.self)
             t.items = t.items.filter { $0.choices.count >= 2 && $0.answer >= 0 && $0.answer < $0.choices.count }
-            guard !t.items.isEmpty else { throw ClaudeError.http("AI 寫唔齊測驗，再試一次") }
+            guard !t.items.isEmpty else { throw ClaudeError.http(L("AI 寫唔齊測驗，再試一次")) }
             objectWillChange.send()
             tests[level] = t
             CourseStore.write(t, "test-\(level).json")
-        } catch { msg = "整唔到測驗：\(error.localizedDescription)" }
+        } catch { msg = L("整唔到測驗：\(error.localizedDescription)") }
     }
 
     /// a new test replaces the old one only when asked; the old file is kept with the date

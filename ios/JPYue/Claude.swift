@@ -4,9 +4,9 @@ enum ClaudeError: LocalizedError {
     case noKey, http(String), refused
     var errorDescription: String? {
         switch self {
-        case .noKey: return "請先喺「設定」入 API key"
+        case .noKey: return L("請先喺「設定」入 API key")
         case .http(let m): return m
-        case .refused: return "AI 拒絕翻譯呢句"
+        case .refused: return L("AI 拒絕翻譯呢句")
         }
     }
 }
@@ -35,7 +35,7 @@ enum Claude {
         if status != 200 {
             var raw = ""
             for try await line in bytes.lines { raw += line }
-            if status == 401 { throw ClaudeError.http("API key 唔啱，請喺「設定」再入過") }
+            if status == 401 { throw ClaudeError.http(L("API key 唔啱，請喺「設定」再入過")) }
             if let j = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
                let e = j["error"] as? [String: Any], let m = e["message"] as? String { throw ClaudeError.http(m) }
             throw ClaudeError.http("HTTP \(status)")
@@ -71,12 +71,7 @@ enum Claude {
 
     /// Subtitle mode: one piece of a talk or podcast, maybe cut mid-sentence
     static func subtitlePrompt(src: Lang, dst: Lang, text: String, context: [String]) -> String {
-        let into: String
-        switch dst {
-        case .yue: into = "natural Hong Kong Cantonese, in Traditional Chinese characters with colloquial Cantonese words (係、唔、咗、嘅、喺、佢 etc.), not Mandarin"
-        case .ja: into = "natural Japanese"
-        case .en: into = "natural English"
-        }
+        let into = dst.writing
         var p = "You write live subtitles. Translate the \(src.english) below, a piece of a podcast, video or talk heard through a phone mic, into \(into).\n"
         p += "It came from speech recognition and may be cut mid-sentence or have wrong homophones; translate what is there naturally and infer the meaning. Keep names and numbers exact. Do not answer or comment on it.\n"
         if !context.isEmpty { p += "The pieces just before it (for context only, do not translate again):\n<context>\n" + context.joined(separator: "\n") + "\n</context>\n" }
@@ -88,12 +83,9 @@ enum Claude {
         let d = UserDefaults.standard
         let ctx = history.filter { $0.done && !$0.out.isEmpty && !$0.failed }.suffix(40)
             .map { $0.srcLang.rawValue.uppercased() + ": " + $0.src + " => " + $0.out }.joined(separator: "\n")
-        let task: String
-        switch dst {
-        case .yue: task = "Translate the \(src.english) below into natural spoken Hong Kong Cantonese, written in Traditional Chinese characters with colloquial Cantonese words (係、唔、咗、嘅、喺、佢、乜嘢 etc.), not Standard Written Chinese and not Mandarin."
-        case .ja: task = "Translate the \(src.english) below into natural, polite spoken Japanese (です/ます form unless the speaker is clearly casual)."
-        case .en: task = "Translate the \(src.english) below into natural, clear spoken English."
-        }
+        let task = dst == .ja
+            ? "Translate the \(src.english) below into natural, polite spoken Japanese (です/ます form unless the speaker is clearly casual)."
+            : "Translate the \(src.english) below into \(dst.writing)."
         let tv = d.str(K.topic, "general")
         let custom = d.str(K.custom, "").trimmingCharacters(in: .whitespacesAndNewlines)
         let topic = tv == "custom"
@@ -107,9 +99,9 @@ enum Claude {
         if !extra.isEmpty { p += "Background notes from the user (names, products, terms to use):\n\(extra)\n" }
         if !ctx.isEmpty {
             p += "The conversation so far (earlier lines, already translated; for context only, do not translate them again):\n<context>\n\(ctx)\n</context>\n"
-            p += "Use it to understand the new speech: who \"he/she/it/that\" and dropped subjects or objects refer to (Japanese and Cantonese often leave them out), what was asked just before, names and items already mentioned, and the tone and politeness level the two people are using. Keep names and terms consistent with earlier lines.\n"
+            p += "Use it to understand the new speech: who \"he/she/it/that\" and dropped subjects or objects refer to (Japanese and Chinese often leave them out), what was asked just before, names and items already mentioned, and the tone and politeness level the two people are using. Keep names and terms consistent with earlier lines.\n"
         }
-        if src != .yue {
+        if src == .ja {
             let ex = src == .ja ? "はい、ええ、うん、そうですね、なるほど、そうなんですね" : "yeah, uh-huh, okay, right, I see"
             p += "The listener sometimes answers in short \(src.english) backchannels such as \(ex) while the other person talks. If such a backchannel is mixed into the speech, leave it out of the translation.\n"
             p += "If the whole speech is ONLY a backchannel or acknowledgement that adds nothing (and is not an answer to a question in the context, e.g. a yes answering \"do you need a bag?\" IS an answer and must be translated), reply with exactly <skip> and nothing else.\n"

@@ -14,18 +14,18 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("日粵翻譯").font(.largeTitle.weight(.bold))
-                    Text("揀你想用嘅功能").font(.subheadline).foregroundStyle(Theme.muted)
+                    Text(L("日粵翻譯")).font(.largeTitle.weight(.bold))
+                    Text(L("揀你想用嘅功能")).font(.subheadline).foregroundStyle(Theme.muted)
                 }
                 .padding(.top, 8).padding(.bottom, 4)
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                    tile("🗣", "翻譯", "面對面日文⇄廣東話即時翻譯", lastConvo, Theme.accent(.jp)) { open(0) }
-                    tile("📝", "會話準備", "未開口之前，問定點講", nil, nil) { open(1) }
-                    tile("📺", "字幕", "聽住對方講，即時出字幕", nil, nil) { open(2) }
-                    tile("🎌", "學日文", "揀個場景，AI 老師陪你練", nil, nil) { open(3) }
-                    tile("📚", "日文課程", "N5 到 N1，生字、文法、練習", courseLine, Theme.accent(.hk)) { open(4) }
-                    tile("🕐", "對話記錄", "按日期時間睇返以前講過咩", nil, nil) { history() }
-                    tile("⚙️", "設定", "API key、聲音、語速等", nil, nil) { settings() }
+                    tile("🗣", L("翻譯"), L("面對面日文⇄廣東話即時翻譯"), lastConvo, Theme.accent(.jp)) { open(0) }
+                    tile("📝", L("會話準備"), L("未開口之前，問定點講"), nil, nil) { open(1) }
+                    tile("📺", L("字幕"), L("聽住對方講，即時出字幕"), nil, nil) { open(2) }
+                    tile("🎌", L("學日文"), L("揀個場景，AI 老師陪你練"), nil, nil) { open(3) }
+                    tile("📚", L("日文課程"), L("N5 到 N1，生字、文法、練習"), courseLine, Theme.accent(.hk)) { open(4) }
+                    tile("🕐", L("對話記錄"), L("按日期時間睇返以前講過咩"), nil, nil) { history() }
+                    tile("⚙️", L("設定"), L("API key、聲音、語速等"), nil, nil) { settings() }
                 }
             }
             .padding(16)
@@ -36,22 +36,22 @@ struct HomeView: View {
 
     private var lastConvo: String? {
         guard let d = model.convos.map(\.date).max() else { return nil }
-        let f = DateFormatter(); f.locale = Locale(identifier: "zh_Hant_HK")
-        f.dateFormat = Calendar.current.isDateInToday(d) ? "'今日' HH:mm" : "M月d日 HH:mm"
-        return "上次對話：\(f.string(from: d))"
+        let f = DateFormatter(); f.locale = Locale(identifier: Me.lang == .en ? "en_US" : "zh_Hant_HK")
+        f.dateFormat = Calendar.current.isDateInToday(d) ? L("'今日' HH:mm") : L("M月d日 HH:mm")
+        return L("上次對話：\(f.string(from: d))")
     }
 
     private var courseLine: String? {
         var s: [String] = []
-        if due > 0 { s.append("今日要溫 \(due) 張") }
-        if !cont.isEmpty { s.append("繼續：\(cont)") }
+        if due > 0 { s.append(L("今日要溫 \(due) 張")) }
+        if !cont.isEmpty { s.append(L("繼續：\(cont)")) }
         return s.isEmpty ? nil : s.joined(separator: "\n")
     }
 
     private func refresh() {
         let cm = CourseModel()
         due = cm.dueCards.count
-        if let l = cm.continueLesson { cont = "\(l.level) 第\(l.n)課" } else { cont = "" }
+        if let l = cm.continueLesson { cont = L("\(l.level) 第\(l.n)課") } else { cont = "" }
     }
 
     private func tile(_ icon: String, _ name: String, _ desc: String, _ status: String?, _ tint: Color?, _ action: @escaping () -> Void) -> some View {

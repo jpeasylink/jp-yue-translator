@@ -22,26 +22,26 @@ struct LearnTurn: Identifiable, Equatable {
 }
 
 enum Learn {
-    static let picks = ["自我介紹", "喺餐廳叫嘢食", "買衫", "問路", "酒店 check-in", "天氣", "興趣", "工作", "日本旅行"]
+    static var picks: [String] { [L("自我介紹"), L("喺餐廳叫嘢食"), L("買衫"), L("問路"), L("酒店 check-in"), L("天氣"), L("興趣"), L("工作"), L("日本旅行")] }
 
     static func history(_ turns: [LearnTurn]) -> String {
         // only the last turns: enough to follow the conversation, fewer tokens
         turns.suffix(10).map { ($0.tutor ? "Tutor: " : "Learner: ") + $0.ja }.joined(separator: "\n")
     }
 
-    static let intro = """
-    You are a friendly Japanese conversation partner for a Hong Kong Cantonese speaker who is learning Japanese (beginner to intermediate).
+    static var intro: String { """
+    You are a friendly Japanese conversation partner for a \(Me.lang.english) speaker who is learning Japanese (beginner to intermediate).
     Speak simple, natural spoken Japanese (polite です/ます form), at most two short sentences per turn, and always end with an easy question so the conversation keeps going. Stay on the topic.
-    All Cantonese must be colloquial Hong Kong Cantonese in Traditional Chinese (係、唔、咗、嘅、喺、佢), not Mandarin.
-    """
+    All "yue" fields are for the learner and must be in \(Me.lang.writing).
+    """ }
 
     static func startPrompt(topic: String) -> String {
         intro + """
 
-        Topic (given in Cantonese): \(topic)
+        Topic (given in \(Me.lang.english)): \(topic)
         Start the conversation.
         In the "ja" field, \(Furigana.inlineRule)
-        Reply with ONLY a JSON object: {"reply": {"ja": "...", "yue": "Cantonese meaning"}}
+        Reply with ONLY a JSON object: {"reply": {"ja": "...", "yue": "\(Me.lang.english) meaning"}}
         """
     }
 
@@ -51,7 +51,7 @@ enum Learn {
             : "The learner said this answer aloud; it is EXACTLY what speech recognition heard (no punctuation). Words that look odd, wrong or out of place were most likely mispronounced, so treat them as pronunciation mistakes."
         return intro + """
 
-        Topic (given in Cantonese): \(topic)
+        Topic (given in \(Me.lang.english)): \(topic)
         The conversation so far:
         <conversation>
         \(history(turns))
@@ -64,32 +64,32 @@ enum Learn {
         1. Check the answer as a reply to your last line. "ok": true only if it is correct, natural Japanese that makes sense here.
            "wrong": the parts of the answer that are wrong, unnatural or look misheard, each copied EXACTLY as it appears in the answer (empty list if none).
            "fixed": the sentence the learner most likely meant, in correct natural Japanese (the same as the answer if it was fine).
-           "yue": one or two short sentences in Cantonese: what was wrong (pronunciation, grammar, word choice) and how to say it, or praise if it was good.
+           "yue": one or two short sentences in \(Me.lang.english): what was wrong (pronunciation, grammar, word choice) and how to say it, or praise if it was good.
         2. Then continue the conversation with your next line.
         In the "fixed" and "ja" fields, \(Furigana.inlineRule)
         Reply with ONLY a JSON object:
-        {"feedback": {"ok": true, "wrong": ["..."], "fixed": "...", "yue": "..."}, "reply": {"ja": "...", "yue": "Cantonese meaning"}}
+        {"feedback": {"ok": true, "wrong": ["..."], "fixed": "...", "yue": "..."}, "reply": {"ja": "...", "yue": "\(Me.lang.english) meaning"}}
         """
     }
 
     static func hintPrompt(topic: String, turns: [LearnTurn]) -> String {
         intro + """
 
-        Topic (given in Cantonese): \(topic)
+        Topic (given in \(Me.lang.english)): \(topic)
         The conversation so far:
         <conversation>
         \(history(turns))
         </conversation>
         Suggest 3 different short, natural replies the learner could say next, from simple to a bit more detailed.
         In every "ja" field, \(Furigana.inlineRule)
-        Reply with ONLY a JSON object: {"hints": [{"ja": "...", "yue": "Cantonese meaning"}]}
+        Reply with ONLY a JSON object: {"hints": [{"ja": "...", "yue": "\(Me.lang.english) meaning"}]}
         """
     }
 
     static func json(_ raw: String) throws -> [String: Any] {
         guard let a = raw.firstIndex(of: "{"), let b = raw.lastIndex(of: "}"),
               let j = try? JSONSerialization.jsonObject(with: Data(raw[a...b].utf8)) as? [String: Any]
-        else { throw ClaudeError.http("AI 回覆格式唔啱，再試一次") }
+        else { throw ClaudeError.http(L("AI 回覆格式唔啱，再試一次")) }
         return j
     }
 
@@ -127,7 +127,7 @@ final class LearnModel: ObservableObject {
 
     func start(_ t: String, model: AppModel) async {
         let t = t.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { msg = "請先打或者揀個題目。"; return }
+        guard !t.isEmpty else { msg = L("請先打或者揀個題目。"); return }
         topic = t; turns = []; hints = []
         await run(model) {
             let j = try Learn.json(try await Learn.ask(Learn.startPrompt(topic: t), stub: Learn.stubStartOrEmpty))
@@ -171,7 +171,7 @@ final class LearnModel: ObservableObject {
     func reset() { topic = ""; turns = []; hints = []; msg = "" }
 
     private func addTutor(_ any: Any?, model: AppModel) async throws {
-        guard let l = Learn.line(any) else { throw ClaudeError.http("AI 冇回覆，再試一次") }
+        guard let l = Learn.line(any) else { throw ClaudeError.http(L("AI 冇回覆，再試一次")) }
         let rb = await Furigana.complete([(l.ja, l.rb)])[0]
         turns.append(LearnTurn(tutor: true, ja: l.ja, rb: rb, yue: l.yue))
         model.speaker.speak(l.ja, side: .jp, lang: .ja)
@@ -180,7 +180,7 @@ final class LearnModel: ObservableObject {
     private func run(_ model: AppModel?, _ f: @escaping () async throws -> Void) async {
         busy = true; msg = ""
         defer { busy = false }
-        do { try await f() } catch { msg = "出錯：\(error.localizedDescription)" }
+        do { try await f() } catch { msg = L("出錯：\(error.localizedDescription)") }
     }
 }
 
@@ -237,7 +237,7 @@ struct LearnView: View {
                         // our own 完成 bar above the keyboard (the system one does not show inside the page view)
                         HStack {
                             Spacer()
-                            Button("完成") { typing = false }
+                            Button(L("完成")) { typing = false }
                                 .font(.body.weight(.semibold))
                                 .padding(.horizontal, 18).frame(height: 36)
                                 .background(accent, in: Capsule())
@@ -251,16 +251,16 @@ struct LearnView: View {
             .background(Theme.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("‹ 主頁") { stopAll(); onBack() } }
+                ToolbarItem(placement: .topBarLeading) { Button(L("‹ 主頁")) { stopAll(); onBack() } }
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 3) {
-                        Text("🎌 學日文").font(.headline)
+                        Text(L("🎌 學日文")).font(.headline)
                         PageDots(page: 3)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if lm.topic.isEmpty { Button("課程 ›") { stopAll(); onNext() } }
-                    else { Button("換題目") { stopAll(); lm.reset() } }
+                    if lm.topic.isEmpty { Button(L("課程 ›")) { stopAll(); onNext() } }
+                    else { Button(L("換題目")) { stopAll(); lm.reset() } }
                 }
             }
         }
@@ -270,7 +270,7 @@ struct LearnView: View {
             #if DEBUG
             if ProcessInfo.processInfo.environment["LEARN_STUB"] == "1", lm.topic.isEmpty {
                 Task {
-                    await lm.start("壽司", model: model)
+                    await lm.start(L("壽司"), model: model)
                     // as if the mic had heard a wrong answer, then ask for hints
                     await lm.answer("すし食べたいでした", typed: false, model: model)
                     await lm.hint()
@@ -286,24 +286,24 @@ struct LearnView: View {
 
     private var topicPicker: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("揀個題目，AI 老師會用簡單日文同你傾偈。你用日文答，我會照錄你講咗乜，再話你知邊度啱、邊度錯。")
+            Text(L("揀個題目，AI 老師會用簡單日文同你傾偈。你用日文答，我會照錄你講咗乜，再話你知邊度啱、邊度錯。"))
                 .font(.subheadline).foregroundStyle(Theme.muted)
-            TextField("想傾咩？例如：壽司、去旅行、我嘅工作", text: $topicText, axis: .vertical)
+            TextField(L("想傾咩？例如：壽司、去旅行、我嘅工作"), text: $topicText, axis: .vertical)
                 .lineLimit(1...3)
                 .focused($typing)
                 .padding(12)
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
             HStack(spacing: 8) {
                 Button {
-                    mic.toggle("topic", locale: "zh-HK", model: model) { t in if !t.isEmpty { topicText = t } }
+                    mic.toggle("topic", locale: Me.lang.locale, model: model) { t in if !t.isEmpty { topicText = t } }
                 } label: {
-                    Label(mic.on == "topic" ? "講完撳我" : "講廣東話", systemImage: mic.on == "topic" ? "stop.fill" : "mic.fill")
+                    Label(mic.on == "topic" ? L("講完撳我") : L("講廣東話"), systemImage: mic.on == "topic" ? "stop.fill" : "mic.fill")
                         .padding(.horizontal, 14).frame(height: 44)
                         .background(mic.on == "topic" ? Color.yellow.opacity(0.85) : Theme.card, in: Capsule())
                         .foregroundStyle(mic.on == "topic" ? .black : .white)
                 }
                 Button { typing = false; Task { await lm.start(topicText, model: model) } } label: {
-                    Text(lm.busy ? "開始緊…" : "開始傾偈")
+                    Text(lm.busy ? L("開始緊…") : L("開始傾偈"))
                         .font(.body.weight(.semibold))
                         .frame(maxWidth: .infinity).frame(height: 44)
                         .background(accent, in: Capsule())
@@ -312,7 +312,7 @@ struct LearnView: View {
                 .disabled(lm.busy)
             }
             if mic.on == "topic", !mic.live.isEmpty { Text(mic.live).font(.subheadline).foregroundStyle(.yellow) }
-            Text("快啲揀：").font(.footnote).foregroundStyle(Theme.muted)
+            Text(L("快啲揀：")).font(.footnote).foregroundStyle(Theme.muted)
             Flow(spacing: 8) {
                 ForEach(Learn.picks, id: \.self) { p in
                     Button { topicText = p; Task { await lm.start(p, model: model) } } label: {
@@ -331,9 +331,9 @@ struct LearnView: View {
     private var chat: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("題目：\(lm.topic)").font(.caption).foregroundStyle(Theme.muted)
+                Text(L("題目：\(lm.topic)")).font(.caption).foregroundStyle(Theme.muted)
                 Spacer()
-                Toggle("顯示中文", isOn: $showYue)
+                Toggle(L("顯示中文"), isOn: $showYue)
                     .font(.footnote).foregroundStyle(.white)
                     .fixedSize()
                     .tint(accent)
@@ -344,7 +344,7 @@ struct LearnView: View {
             }
             if lm.busy { ProgressView().tint(.white).padding(.vertical, 4) }
             if !lm.hints.isEmpty {
-                Text("💡 你可以咁答").font(.headline).padding(.top, 4)
+                Text(L("💡 你可以咁答")).font(.headline).padding(.top, 4)
                 ForEach(Array(lm.hints.enumerated()), id: \.offset) { i, h in
                     lineCard(h, key: "h\(i)", practiceIt: true)
                 }
@@ -360,7 +360,7 @@ struct LearnView: View {
     private func myBubble(_ t: LearnTurn) -> some View {
         VStack(alignment: .trailing, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("你講咗（部機聽到）").font(.caption2).foregroundStyle(.white.opacity(0.7))
+                Text(L("你講咗（部機聽到）")).font(.caption2).foregroundStyle(.white.opacity(0.7))
                 Text(marked(t.ja, t.feedback?.wrong ?? [])).font(.title3)
             }
             .padding(12)
@@ -386,16 +386,16 @@ struct LearnView: View {
 
     private func feedbackCard(_ f: LearnFeedback) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(f.ok ? "✅ 啱晒！" : "✏️ 應該咁講").font(.subheadline.weight(.semibold))
+            Text(f.ok ? L("✅ 啱晒！") : L("✏️ 應該咁講")).font(.subheadline.weight(.semibold))
                 .foregroundStyle(f.ok ? Color.green : Theme.warn)
             if !f.ok, !f.fixed.isEmpty {
                 RubyText(text: f.fixed, rb: f.fixedRb, size: 19, color: .white)
             }
-            if !f.yue.isEmpty { Text(f.yue).font(.subheadline).foregroundStyle(Theme.muted) }
+            if !f.yue.isEmpty { Text(Strs.script(f.yue)).font(.subheadline).foregroundStyle(Theme.muted) }
             if !f.ok, !f.fixed.isEmpty {
                 Flow(spacing: 6) {
-                    small("▶️ 聽") { model.speaker.speak(f.fixed, side: .jp, lang: .ja) }
-                    small("🐢 慢讀") { slow(f.fixed) }
+                    small(L("▶️ 聽")) { model.speaker.speak(f.fixed, side: .jp, lang: .ja) }
+                    small(L("🐢 慢讀")) { slow(f.fixed) }
                 }
             }
         }
@@ -410,32 +410,32 @@ struct LearnView: View {
             RubyText(text: l.ja, rb: l.readings, size: 21, color: .white)
             if !l.yue.isEmpty {
                 if showYue || revealed.contains(key) {
-                    Text(l.yue).font(.subheadline).foregroundStyle(Theme.muted)
+                    Text(Strs.script(l.yue)).font(.subheadline).foregroundStyle(Theme.muted)
                 } else {
                     Button { revealed.insert(key) } label: {
-                        Text("👁 睇中文").font(.footnote).foregroundStyle(Theme.muted)
+                        Text(L("👁 睇中文")).font(.footnote).foregroundStyle(Theme.muted)
                             .padding(.vertical, 2)
                     }
                 }
             }
             Flow(spacing: 6) {
-                small("▶️ 聽") { model.speaker.speak(l.ja, side: .jp, lang: .ja) }
-                small("🐢 慢讀") { slow(l.ja) }
+                small(L("▶️ 聽")) { model.speaker.speak(l.ja, side: .jp, lang: .ja) }
+                small(L("🐢 慢讀")) { slow(l.ja) }
                 if practiceIt {
-                    small(mic.on == key ? "■ 講完撳我" : "🎤 跟住講", on: mic.on == key) {
-                        practice[key] = "聽緊…（用日文講）"
+                    small(mic.on == key ? L("■ 講完撳我") : L("🎤 跟住講"), on: mic.on == key) {
+                        practice[key] = L("聽緊…（用日文講）")
                         mic.toggle(key, locale: "ja-JP", raw: true, model: model) { said in
-                            guard !said.isEmpty else { practice[key] = "聽唔到，再試一次。"; return }
+                            guard !said.isEmpty else { practice[key] = L("聽唔到，再試一次。"); return }
                             let p = Int((Prep.similarity(said: said, ja: l.ja, readings: l.readings) * 100).rounded())
-                            let verdict = p >= 85 ? "👍 好準！" : p >= 60 ? "🙂 唔錯，差少少。" : "💪 未夠準，聽多次再試。"
-                            practice[key] = "\(verdict)（\(p)%）聽到：\(said)"
+                            let verdict = p >= 85 ? L("👍 好準！") : p >= 60 ? L("🙂 唔錯，差少少。") : L("💪 未夠準，聽多次再試。")
+                            practice[key] = L("\(verdict)（\(p)%）聽到：\(said)")
                         }
                     }
-                    small("用呢句答") { Task { await lm.answer(l.ja, typed: true, model: model) } }
+                    small(L("用呢句答")) { Task { await lm.answer(l.ja, typed: true, model: model) } }
                 }
             }
             if mic.on == key, !mic.live.isEmpty {
-                Text("聽到：\(mic.live)").font(.footnote).foregroundStyle(.yellow)
+                Text(L("聽到：\(mic.live)")).font(.footnote).foregroundStyle(.yellow)
             } else if let p = practice[key] {
                 Text(p).font(.footnote).foregroundStyle(.white)
             }
@@ -450,18 +450,18 @@ struct LearnView: View {
     private var bottomBar: some View {
         VStack(spacing: 8) {
             if mic.on == "answer" {
-                Text(mic.live.isEmpty ? "聽緊…用日文講" : mic.live)
+                Text(mic.live.isEmpty ? L("聽緊…用日文講") : mic.live)
                     .font(.title3).foregroundStyle(.yellow)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 8) {
-                TextField("或者打日文答…", text: $typed, axis: .vertical)
+                TextField(L("或者打日文答…"), text: $typed, axis: .vertical)
                     .lineLimit(1...3)
                     .focused($typing)
                     .padding(.horizontal, 12).padding(.vertical, 10)
                     .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
                 if typing {
-                    Button("完成") { typing = false }
+                    Button(L("完成")) { typing = false }
                         .font(.body.weight(.semibold))
                         .padding(.horizontal, 14).frame(height: 38)
                         .background(Theme.card, in: Capsule())
@@ -481,7 +481,7 @@ struct LearnView: View {
             if !lm.topic.isEmpty, !typing {
                 HStack(spacing: 8) {
                     Button { Task { await lm.hint() } } label: {
-                        Text("💡 提示").font(.body.weight(.semibold))
+                        Text(L("💡 提示")).font(.body.weight(.semibold))
                             .padding(.horizontal, 16).frame(height: 50)
                             .background(Theme.card, in: Capsule())
                             .foregroundStyle(.white)
@@ -490,11 +490,11 @@ struct LearnView: View {
                     Button {
                         model.speaker.stop()
                         mic.toggle("answer", locale: "ja-JP", raw: true, model: model) { said in
-                            if said.isEmpty { lm.msg = "聽唔到，再試一次（用日文講）。" }
+                            if said.isEmpty { lm.msg = L("聽唔到，再試一次（用日文講）。") }
                             else { Task { await lm.answer(said, typed: false, model: model) } }
                         }
                     } label: {
-                        Label(mic.on == "answer" ? "講完撳我" : "用日文答", systemImage: mic.on == "answer" ? "stop.fill" : "mic.fill")
+                        Label(mic.on == "answer" ? L("講完撳我") : L("用日文答"), systemImage: mic.on == "answer" ? "stop.fill" : "mic.fill")
                             .font(.body.weight(.semibold))
                             .frame(maxWidth: .infinity).frame(height: 50)
                             .background(mic.on == "answer" ? Color.yellow.opacity(0.9) : accent, in: Capsule())

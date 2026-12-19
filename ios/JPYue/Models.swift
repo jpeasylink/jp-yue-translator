@@ -2,21 +2,35 @@ import Foundation
 
 /// a language either person can speak
 enum Lang: String, Codable, CaseIterable, Identifiable {
-    case ja, yue, en
+    // build 45: the other person always speaks Japanese; I speak Cantonese, Mandarin (國語) or English (Me.lang)
+    case ja, yue, zh, en
     var id: String { rawValue }
     /// locale for Apple's speech recognizer and voices
-    var locale: String { switch self { case .ja: "ja-JP"; case .yue: "zh-HK"; case .en: "en-US" } }
+    var locale: String { switch self { case .ja: "ja-JP"; case .yue: "zh-HK"; case .zh: Me.mandarinLocale; case .en: "en-US" } }
     /// its own name, on the language chip
-    var name: String { switch self { case .ja: "日本語"; case .yue: "廣東話"; case .en: "English" } }
-    /// in Cantonese, for menus
-    var label: String { switch self { case .ja: "日文"; case .yue: "廣東話"; case .en: "英文" } }
-    var short: String { switch self { case .ja: "日"; case .yue: "粵"; case .en: "EN" } }
-    var english: String { switch self { case .ja: "Japanese"; case .yue: "Hong Kong Cantonese"; case .en: "English" } }
-    /// pick the text for someone who speaks this language
-    func t(_ ja: String, _ yue: String, _ en: String) -> String { switch self { case .ja: ja; case .yue: yue; case .en: en } }
+    var name: String { switch self { case .ja: "日本語"; case .yue: "廣東話"; case .zh: Me.hans ? "国语" : "國語"; case .en: "English" } }
+    /// in the user's language, for menus
+    var label: String { switch self { case .ja: L("日文"); case .yue: L("廣東話"); case .zh: L("國語"); case .en: L("英文") } }
+    var short: String { switch self { case .ja: "日"; case .yue: "粵"; case .zh: "國"; case .en: "EN" } }
+    var english: String { switch self { case .ja: "Japanese"; case .yue: "Hong Kong Cantonese"; case .zh: "Mandarin Chinese"; case .en: "English" } }
+    /// pick the text for someone who speaks this language (國語 gets the Cantonese text in written Chinese)
+    func t(_ ja: String, _ yue: String, _ en: String) -> String {
+        switch self { case .ja: ja; case .yue: Strs.script(yue); case .zh: Strs.script(Strs.table[yue]?.zh ?? Strs.zh(yue)); case .en: en }
+    }
     /// the name of another language, in this one
     func nameOf(_ l: Lang) -> String {
-        t(["ja": "日本語", "yue": "広東語", "en": "英語"][l.rawValue]!, l.label, ["ja": "Japanese", "yue": "Cantonese", "en": "English"][l.rawValue]!)
+        t(["ja": "日本語", "yue": "広東語", "zh": "中国語", "en": "英語"][l.rawValue]!, l.label, ["ja": "Japanese", "yue": "Cantonese", "zh": "Mandarin", "en": "English"][l.rawValue]!)
+    }
+    var chinese: Bool { self == .yue || self == .zh }
+    /// how the AI should write this language
+    var writing: String {
+        let script = Me.hans ? "Simplified Chinese characters" : "Traditional Chinese characters"
+        switch self {
+        case .ja: return "natural Japanese"
+        case .yue: return "natural spoken Hong Kong Cantonese, written in \(script) with colloquial Cantonese words (係、唔、咗、嘅、喺、佢、乜嘢 etc.), not Standard Written Chinese and not Mandarin"
+        case .zh: return "natural standard written Chinese as a Mandarin speaker would say it (書面語／普通話), in \(script); never use Cantonese colloquial words such as 係、唔、咗、嘅、喺、佢"
+        case .en: return "natural, clear English"
+        }
     }
 }
 
@@ -24,14 +38,8 @@ enum Lang: String, Codable, CaseIterable, Identifiable {
 enum Side: String, Codable, CaseIterable {
     case jp, hk
     var other: Side { self == .jp ? .hk : .jp }
-    var langKey: String { self == .jp ? K.langTop : K.langBottom }
-    var lang: Lang { Lang(rawValue: UserDefaults.standard.str(langKey, self == .jp ? "ja" : "yue")) ?? (self == .jp ? .ja : .yue) }
-    /// set this side's language; if the other side had it, they swap
-    func setLang(_ l: Lang) {
-        let old = lang
-        if other.lang == l { UserDefaults.standard.set(old.rawValue, forKey: other.langKey) }
-        UserDefaults.standard.set(l.rawValue, forKey: langKey)
-    }
+    /// build 45: the other person (top) always speaks Japanese; the bottom is me, in 「我嘅語言」
+    var lang: Lang { self == .jp ? .ja : Me.lang }
     var locale: String { lang.locale }
     var name: String { lang.name }
     var listen: String { lang.t("聞いています…", "聽緊…", "Listening…") }
@@ -42,7 +50,7 @@ enum Side: String, Codable, CaseIterable {
         let o = lang.nameOf(other.lang)
         return lang.t("ここに\(o)の翻訳が表示されます。", "\(o)翻譯會喺度顯示。", "Translations from \(o) appear here.")
     }
-    var placeholder: String { lang.t("日本語で入力…", "打廣東話…", "Type in English…") }
+    var placeholder: String { lang.t("日本語で入力…", lang == .zh ? "輸入國語…" : "打廣東話…", "Type in English…") }
 }
 
 struct Msg: Codable, Identifiable, Equatable {
@@ -70,6 +78,8 @@ struct Msg: Codable, Identifiable, Equatable {
     var audio: String? = nil
     var srcLang: Lang { lang ?? (from == .jp ? .ja : .yue) }
     var outLang: Lang { to ?? (from == .jp ? .yue : .ja) }
+    /// the side in the user's own language (Cantonese, Mandarin or English)
+    var mine: Lang { srcLang == .ja ? outLang : srcLang }
     /// the Japanese text in it, if any (gets kana readings)
     var jaText: String? { srcLang == .ja ? src : (outLang == .ja ? out : nil) }
 }
@@ -84,17 +94,17 @@ struct Convo: Codable, Identifiable, Equatable {
 }
 
 enum Topics {
-    static let list: [(id: String, label: String)] = [
-        ("general", "主題：一般"),
-        ("shopping", "🛍 購物／代購"),
-        ("food", "🍜 餐廳／食物"),
-        ("business", "💼 商務／供應商"),
-        ("travel", "🚃 交通／酒店"),
-        ("car", "🚗 買車／汽車"),
-        ("medical", "🏥 醫療／藥房"),
-        ("casual", "💬 朋友傾偈"),
-        ("custom", "✏️ 自己輸入（喺設定寫）"),
-    ]
+    static var list: [(id: String, label: String)] { [
+        ("general", L("主題：一般")),
+        ("shopping", L("🛍 購物／代購")),
+        ("food", L("🍜 餐廳／食物")),
+        ("business", L("💼 商務／供應商")),
+        ("travel", L("🚃 交通／酒店")),
+        ("car", L("🚗 買車／汽車")),
+        ("medical", L("🏥 醫療／藥房")),
+        ("casual", L("💬 朋友傾偈")),
+        ("custom", L("✏️ 自己輸入（喺設定寫）")),
+    ] }
     static let text: [String: String] = [
         "shopping": "Shopping and proxy buying (代購) in Japan: products, brands, sizes, colours, stock, prices, tax-free, discounts, payment, shipping and receipts. Use the usual shop terms on both sides (e.g. 在庫, 免税, 取り置き, 送料; 有冇貨, 退稅, 留貨, 運費).",
         "food": "Restaurant and food: ordering, menu items, ingredients, allergies, portions, recommendations, the bill. Keep dish names recognisable (give the Japanese dish name when translating into Cantonese if it helps).",
@@ -102,7 +112,7 @@ enum Topics {
         "car": "Buying a car: models, grades, specs, mileage, condition, accident history, price, trade-in, loans, insurance, 車検 and registration, delivery. Use the usual car-dealer terms on both sides.",
         "travel": "Travel: trains, taxis, directions, hotels, check-in, luggage, tickets and times.",
         "medical": "Medical or pharmacy: symptoms, medicine names, dosage, allergies. Be exact and do not soften or add anything.",
-        "casual": "Casual chat between friends: use casual Japanese (タメ口) and relaxed Cantonese.",
+        "casual": "Casual chat between friends: use casual Japanese (タメ口) and relaxed, casual wording on the other side.",
     ]
 }
 
@@ -111,6 +121,7 @@ enum K {
     static let key = "apiKey", model = "model", effort = "effort", speak = "autoSpeak", flat = "flat"
     static let silence = "silence", topic = "topic", custom = "customTopic", note = "note", extras = "extras"
     static let log = "log", convos = "convos", handsFree = "handsFree", airpods = "airpods", langTop = "langTop", langBottom = "langBottom", rate = "rate", capSize = "capSize", record = "record", openTranslator = "openTranslator"
+    static let myLang = "myLang", script = "script", mandarin = "mandarinAccent"
 }
 
 extension UserDefaults {

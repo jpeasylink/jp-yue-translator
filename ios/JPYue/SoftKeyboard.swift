@@ -100,7 +100,7 @@ struct SoftKeyboard: View {
             .frame(width: w * 3 + gap * 2)
             VStack(spacing: gap) {
                 fn(Image(systemName: "delete.left")) { backspace() }
-                fn(Text("空白").font(.system(size: 16))) { insert("　") }
+                fn(Text(L("空白")).font(.system(size: 16))) { insert("　") }
                 Button(action: onDone) {
                     Image(systemName: "return").font(.system(size: 22, weight: .medium))
                         .frame(maxWidth: .infinity).frame(height: h * 2 + gap)

@@ -3,17 +3,17 @@ import SwiftUI
 
 private func topicLabel(_ id: String) -> String {
     let l = Topics.list.first { $0.id == id }?.label ?? ""
-    return id == "general" ? "一般" : l
+    return id == "general" ? L("一般") : l
 }
 
 private let timeFmt: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
-private let dayFmt: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyy年M月d日（EEE）"; f.locale = Locale(identifier: "zh_Hant_HK"); return f }()
+private var dayFmt: DateFormatter { let f = DateFormatter(); f.dateFormat = L("yyyy年M月d日（EEE）"); f.locale = Locale(identifier: Me.lang == .en ? "en_US" : "zh_Hant_HK"); return f }
 
 /// 今日 / 昨日 / 2026年12月15日（週二）
 private func dayLabel(_ d: Date) -> String {
     let cal = Calendar.current
-    if cal.isDateInToday(d) { return "今日" }
-    if cal.isDateInYesterday(d) { return "昨日" }
+    if cal.isDateInToday(d) { return L("今日") }
+    if cal.isDateInYesterday(d) { return L("昨日") }
     return dayFmt.string(from: d)
 }
 
@@ -53,7 +53,7 @@ struct HistoryView: View {
             List {
                 let now = model.history.filter { $0.done }
                 if !now.isEmpty && matches(now, model.currentSummary) {
-                    Section("而家呢段（\(dayLabel(now.first?.at ?? Date()))）") {
+                    Section(L("而家呢段（\(dayLabel(now.first?.at ?? Date()))）")) {
                         NavigationLink { ConvoDetail(convoID: nil) } label: {
                             row(date: now.first?.at ?? Date(), topic: UserDefaults.standard.str(K.topic, "general"), msgs: now)
                         }
@@ -64,29 +64,29 @@ struct HistoryView: View {
                         ForEach(cs) { c in
                             NavigationLink { ConvoDetail(convoID: c.id) } label: { row(date: c.date, topic: c.topic, msgs: c.msgs) }
                                 .swipeActions {
-                                    Button("刪除", role: .destructive) { confirmDelete = c }
+                                    Button(L("刪除"), role: .destructive) { confirmDelete = c }
                                 }
                         }
                     }
                 }
                 if model.convos.isEmpty {
                     Section {} footer: {
-                        Text("每段對話都會連日期、時間同錄音一直存喺部機，唔會自動刪。撳主畫面嘅「新對話」掣，或者停咗 30 分鐘再講嘢，就會開新一段。")
+                        Text(L("每段對話都會連日期、時間同錄音一直存喺部機，唔會自動刪。撳主畫面嘅「新對話」掣，或者停咗 30 分鐘再講嘢，就會開新一段。"))
                     }
                 }
             }
-            .searchable(text: $query, prompt: "搜尋全部對話（日文／廣東話）")
-            .navigationTitle("對話記錄")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
-            .alert("刪除呢段對話？", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
-                Button("刪除", role: .destructive) {
+            .searchable(text: $query, prompt: L("搜尋全部對話（日文／廣東話）"))
+            .navigationTitle(L("對話記錄"))
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("完成")) { dismiss() } } }
+            .alert(L("刪除呢段對話？"), isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
+                Button(L("刪除"), role: .destructive) {
                     if let c = confirmDelete { model.deleteConvos([c.id]) }
                     confirmDelete = nil
                 }
-                Button("取消", role: .cancel) { confirmDelete = nil }
+                Button(L("取消"), role: .cancel) { confirmDelete = nil }
             } message: {
                 if let c = confirmDelete {
-                    Text("\(dayLabel(c.date)) \(span(c.msgs, from: c.date))，\(c.msgs.count) 句，連錄音一齊刪，刪咗攞唔返。")
+                    Text(L("\(dayLabel(c.date)) \(span(c.msgs, from: c.date))，\(c.msgs.count) 句，連錄音一齊刪，刪咗攞唔返。"))
                 }
             }
         }
@@ -97,9 +97,9 @@ struct HistoryView: View {
             HStack {
                 Text(span(msgs, from: date)).font(.subheadline.weight(.semibold))
                 Spacer()
-                Text("\(topicLabel(topic)) · \(msgs.count) 句").font(.caption).foregroundStyle(.secondary)
+                Text(L("\(topicLabel(topic)) · \(msgs.count) 句")).font(.caption).foregroundStyle(.secondary)
             }
-            Text(msgs.first.map { $0.srcLang == .yue ? $0.src : ($0.outLang == .yue ? $0.out : $0.src) } ?? "").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            Text(msgs.first.map { $0.srcLang == .ja ? $0.out : $0.src } ?? "").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
         }
     }
 }
@@ -121,16 +121,16 @@ struct ConvoDetail: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Label("摘要", systemImage: "sparkles").font(.headline)
+                        Label(L("摘要"), systemImage: "sparkles").font(.headline)
                         Spacer()
                         if busy { ProgressView() }
                         else {
-                            Button(summary.isEmpty ? "用 Claude 寫摘要" : "重新寫") { makeSummary() }
+                            Button(summary.isEmpty ? L("用 Claude 寫摘要") : L("重新寫")) { makeSummary() }
                                 .font(.subheadline)
                         }
                     }
                     if !summary.isEmpty { Text(summary).font(.body).textSelection(.enabled) }
-                    else if !busy { Text("撳「用 Claude 寫摘要」，會整理重點、傾好咗嘅價錢同條件、要跟進嘅事。").font(.footnote).foregroundStyle(.secondary) }
+                    else if !busy { Text(L("撳「用 Claude 寫摘要」，會整理重點、傾好咗嘅價錢同條件、要跟進嘅事。")).font(.footnote).foregroundStyle(.secondary) }
                     if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(Theme.warn) }
                 }
                 .padding(14)
@@ -147,7 +147,7 @@ struct ConvoDetail: View {
                             if let at = m.at { Text(timeFmt.string(from: at)).font(.caption).foregroundStyle(Theme.muted) }
                             if let a = m.audio {
                                 Button { model.speaker.playClip(a, side: m.from) } label: {
-                                    Label("原聲", systemImage: "waveform").font(.caption)
+                                    Label(L("原聲"), systemImage: "waveform").font(.caption)
                                 }.buttonStyle(.borderless)
                             }
                         }
@@ -166,10 +166,10 @@ struct ConvoDetail: View {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     ShareLink(item: model.transcript(msgs: msgs, summary: summary, date: date)) {
-                        Label("分享文字（每句有時間）", systemImage: "doc.text")
+                        Label(L("分享文字（每句有時間）"), systemImage: "doc.text")
                     }
                     ShareLink(items: files()) {
-                        Label("分享文字＋錄音", systemImage: "waveform")
+                        Label(L("分享文字＋錄音"), systemImage: "waveform")
                     }
                 } label: { Image(systemName: "square.and.arrow.up") }
             }
@@ -188,7 +188,7 @@ struct ConvoDetail: View {
     /// the transcript as a .txt file, and every recording of the conversation
     private func files() -> [URL] {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd_HHmm"
-        let txt = FileManager.default.temporaryDirectory.appendingPathComponent("對話_\(f.string(from: date)).txt")
+        let txt = FileManager.default.temporaryDirectory.appendingPathComponent(L("對話_\(f.string(from: date)).txt"))
         try? model.transcript(msgs: msgs, summary: summary, date: date).write(to: txt, atomically: true, encoding: .utf8)
         let clips = msgs.compactMap(\.audio).map(Clips.url).filter { FileManager.default.fileExists(atPath: $0.path) }
         return [txt] + clips
@@ -197,7 +197,7 @@ struct ConvoDetail: View {
     private func makeSummary() {
         busy = true; error = ""
         Task {
-            do { try await model.summarize(convoID) } catch { self.error = "寫唔到摘要：\(error.localizedDescription)" }
+            do { try await model.summarize(convoID) } catch { self.error = L("寫唔到摘要：\(error.localizedDescription)") }
             busy = false
         }
     }

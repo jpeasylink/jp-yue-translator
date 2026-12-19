@@ -24,6 +24,7 @@ final class LangUITextField: UITextField {
         switch lang {
         case .ja: want = ["ja"]
         case .yue: want = ["yue", "zh-Hant", "zh-HK", "zh-TW"]
+        case .zh: want = Me.hans || Me.mandarinLocale == "zh-CN" ? ["zh-Hans", "zh-Hant", "zh-TW"] : ["zh-Hant", "zh-TW", "zh-Hans"]
         case .en: want = ["en"]
         }
         let modes = UITextInputMode.activeInputModes
@@ -113,7 +114,7 @@ extension View {
         toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
-                Button("完成") { UIApplication.shared.hideKeyboard() }.fontWeight(.semibold)
+                Button(L("完成")) { UIApplication.shared.hideKeyboard() }.fontWeight(.semibold)
             }
         }
     }

@@ -43,9 +43,9 @@ final class SpeechInput {
         let speech = await withCheckedContinuation { c in
             SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
         }
-        guard speech == .authorized else { return "冇語音識別權限：去 iPhone 設定 → 日粵翻譯 → 開「語音識別」" }
+        guard speech == .authorized else { return L("冇語音識別權限：去 iPhone 設定 → 日粵翻譯 → 開「語音識別」") }
         let mic = await AVAudioApplication.requestRecordPermission()
-        guard mic else { return "冇咪權限：去 iPhone 設定 → 日粵翻譯 → 開「咪高峰」" }
+        guard mic else { return L("冇咪權限：去 iPhone 設定 → 日粵翻譯 → 開「咪高峰」") }
         return nil
     }
 
@@ -65,10 +65,10 @@ final class SpeechInput {
         var recs: [(String, SFSpeechRecognizer)] = []
         for l in locales {
             guard let rec = SFSpeechRecognizer(locale: Locale(identifier: l)) else {
-                throw NSError(domain: "jpyue", code: 1, userInfo: [NSLocalizedDescriptionKey: "部機冇呢種語言嘅語音識別（\(l)）"])
+                throw NSError(domain: "jpyue", code: 1, userInfo: [NSLocalizedDescriptionKey: L("部機冇呢種語言嘅語音識別（\(l)）")])
             }
             guard rec.isAvailable else {
-                throw NSError(domain: "jpyue", code: 2, userInfo: [NSLocalizedDescriptionKey: "語音識別暫時用唔到，檢查下網絡"])
+                throw NSError(domain: "jpyue", code: 2, userInfo: [NSLocalizedDescriptionKey: L("語音識別暫時用唔到，檢查下網絡")])
             }
             recs.append((l, rec))
         }
@@ -90,7 +90,7 @@ final class SpeechInput {
 
         let fmt = engine.inputNode.outputFormat(forBus: 0)
         guard fmt.sampleRate > 0, fmt.channelCount > 0 else {
-            throw NSError(domain: "jpyue", code: 3, userInfo: [NSLocalizedDescriptionKey: "收唔到咪嘅聲：可能通緊電話、Siri 或者另一個 app 用緊咪"])
+            throw NSError(domain: "jpyue", code: 3, userInfo: [NSLocalizedDescriptionKey: L("收唔到咪嘅聲：可能通緊電話、Siri 或者另一個 app 用緊咪")])
         }
         let node = engine.inputNode
         node.removeTap(onBus: 0)
