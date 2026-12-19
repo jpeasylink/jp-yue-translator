@@ -251,7 +251,7 @@ struct LearnView: View {
             .background(Theme.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("‹ 字幕") { stopAll(); onBack() } }
+                ToolbarItem(placement: .topBarLeading) { Button("‹ 主頁") { stopAll(); onBack() } }
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 3) {
                         Text("🎌 學日文").font(.headline)

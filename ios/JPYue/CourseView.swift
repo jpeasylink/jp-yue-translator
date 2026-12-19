@@ -28,7 +28,7 @@ struct CourseView: View {
             .background(Theme.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("‹ 學日文") { model.speaker.stop(); onBack() } }
+                ToolbarItem(placement: .topBarLeading) { Button("‹ 主頁") { model.speaker.stop(); onBack() } }
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 3) {
                         Text("📚 日文課程").font(.headline)

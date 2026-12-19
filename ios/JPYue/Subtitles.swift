@@ -272,7 +272,7 @@ struct SubtitleView: View {
         VStack(spacing: 0) {
             // page buttons in the top corners, like the other pages; the languages on their own row below
             HStack {
-                PageButton(title: "會話準備", forward: false) { m.stop(); onBack() }
+                PageButton(title: "主頁", forward: false) { m.stop(); onBack() }
                 Spacer()
                 PageButton(title: "學日文", forward: true) { m.stop(); onNext() }
             }

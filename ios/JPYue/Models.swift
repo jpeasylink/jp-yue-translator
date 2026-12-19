@@ -110,7 +110,7 @@ enum Topics {
 enum K {
     static let key = "apiKey", model = "model", effort = "effort", speak = "autoSpeak", flat = "flat"
     static let silence = "silence", topic = "topic", custom = "customTopic", note = "note", extras = "extras"
-    static let log = "log", convos = "convos", handsFree = "handsFree", airpods = "airpods", langTop = "langTop", langBottom = "langBottom", rate = "rate", capSize = "capSize", record = "record"
+    static let log = "log", convos = "convos", handsFree = "handsFree", airpods = "airpods", langTop = "langTop", langBottom = "langBottom", rate = "rate", capSize = "capSize", record = "record", openTranslator = "openTranslator"
 }
 
 extension UserDefaults {

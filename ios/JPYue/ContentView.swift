@@ -35,27 +35,61 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// 0 = translator, 1 = 會話準備; swipe left/right between them (build 22)
     @State private var page = ProcessInfo.processInfo.environment["COURSE_STUB"] == "1" ? 4 : ProcessInfo.processInfo.environment["LEARN_STUB"] == "1" ? 3 : ProcessInfo.processInfo.environment["PREP_STUB"] == "1" ? 1 : 0
+    /// build 42: the app opens on 主頁 (unless 「開 App 直接去翻譯頁」 is on, or a debug stub picks a page)
+    @State private var home = !UserDefaults.standard.bool(forKey: K.openTranslator)
+        && !["COURSE_STUB", "LEARN_STUB", "PREP_STUB"].contains { ProcessInfo.processInfo.environment[$0] == "1" }
 
     var body: some View {
+        ZStack {
+            if home {
+                HomeView(open: open, history: { showHistory = true }, settings: { showSettings = true })
+                    .transition(.move(edge: .leading))
+            } else {
+                pages.transition(.move(edge: .trailing))
+            }
+        }
+        .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(isPresented: $showHistory) { HistoryView() }
+        .onChange(of: scenePhase) { _, ph in if ph == .active { model.jumpToEnd += 1 } }
+        .onAppear { if APIKey.value.isEmpty && page == 0 && !home { showSettings = true } }
+    }
+
+    /// from 主頁 to a page
+    private func open(_ p: Int) {
+        var t = Transaction(); t.disablesAnimations = true
+        withTransaction(t) { page = p }
+        withAnimation(.easeOut(duration: 0.25)) { home = false }
+        if p == 0 {
+            model.jumpToEnd += 1
+            if APIKey.value.isEmpty { showSettings = true }
+        }
+    }
+
+    /// back to 主頁: stop the mic, any voice and the keyboard first
+    private func goHome() {
+        model.stopMic()
+        model.speaker.stop()
+        hideKeyboard()
+        withAnimation(.easeOut(duration: 0.25)) { home = true }
+    }
+
+    private var pages: some View {
         TabView(selection: $page) {
             translator.tag(0)
-            PrepView(visible: page == 1, onClose: { go(0) }, onNext: { go(2) }).tag(1)
-            SubtitleView(visible: page == 2, onBack: { go(1) }, onNext: { go(3) }).tag(2)
-            LearnView(visible: page == 3, onBack: { go(2) }, onNext: { go(4) }).tag(3)
-            CourseView(visible: page == 4, onBack: { go(3) }).tag(4)
+            PrepView(visible: page == 1, onClose: goHome, onNext: { go(2) }).tag(1)
+            SubtitleView(visible: !home && page == 2, onBack: goHome, onNext: { go(3) }).tag(2)
+            LearnView(visible: page == 3, onBack: goHome, onNext: { go(4) }).tag(3)
+            CourseView(visible: page == 4, onBack: goHome).tag(4)
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
         // the pages stop at the safe area: fill above and below them like before (dark top, my half's colour at the bottom)
         .background(VStack(spacing: 0) { Theme.bg; Theme.surface }.ignoresSafeArea())
-        .sheet(isPresented: $showSettings) { SettingsView() }
-        .sheet(isPresented: $showHistory) { HistoryView() }
         .onChange(of: page) { _, p in
             // leaving a page stops its mic and any voice
             model.stopMic()
             hideKeyboard()
             if p == 0 { model.jumpToEnd += 1 }
         }
-        .onChange(of: scenePhase) { _, ph in if ph == .active { model.jumpToEnd += 1 } }
         .onAppear { if APIKey.value.isEmpty && page == 0 { showSettings = true } }
     }
 
@@ -84,7 +118,9 @@ struct ContentView: View {
 
     private var translator: some View {
         VStack(spacing: 0) {
+            // build 42: upside down, the other person's mic sits top-left: keep a strip above it for 「‹ 主頁」
             HalfView(side: .jp)
+                .padding(.bottom, flat || model.topTyping ? 0 : 50)
                 .rotationEffect(.degrees(flat || model.topTyping ? 0 : 180))
             controls
             HalfView(side: .hk)
@@ -92,6 +128,9 @@ struct ContentView: View {
         .background(Theme.bg.ignoresSafeArea())
         .overlay(alignment: .topTrailing) {
             PageButton(title: "會話準備", forward: true) { go(1) }.padding(.trailing, 14).padding(.top, 10)
+        }
+        .overlay(alignment: .topLeading) {
+            PageButton(title: "主頁", forward: false) { goHome() }.padding(.leading, 14).padding(.top, 10)
         }
     }
 
@@ -279,6 +318,7 @@ struct HalfView: View {
         }
         // when the top half is upright, its header sits under the "會話準備 ›" button: leave room for it
         .padding(.trailing, side == .jp && (flatHeader || model.topTyping) ? 120 : 0)
+        .padding(.leading, side == .jp && (flatHeader || model.topTyping) ? 86 : 0)
     }
 
     private var inputBar: some View {
@@ -492,6 +532,7 @@ struct SettingsView: View {
     @AppStorage(K.rate) private var rate = 0.5
     @AppStorage(K.capSize) private var capSize = 13.0
     @AppStorage(K.record) private var record = true
+    @AppStorage(K.openTranslator) private var openTranslator = false
     @AppStorage(K.extras) private var extras = true
     @AppStorage(K.custom) private var custom = ""
     @AppStorage(K.note) private var note = ""
@@ -518,6 +559,11 @@ struct SettingsView: View {
                         Text("速度優先").tag("low")
                     }
                     Toggle("日文加五十音讀音，我講廣東話嘅句加回譯同英文對照", isOn: $extras)
+                }
+                Section {
+                    Toggle("開 App 直接去翻譯頁", isOn: $openTranslator)
+                } footer: {
+                    Text("開咗：一開 App 就係翻譯頁，唔經主頁。熄咗（預設）：一開 App 係主頁，撳格仔去各個功能，每頁左上角「‹ 主頁」返嚟。")
                 }
                 Section {
                     Toggle("有耳機都用喇叭讀出（俾對方聽）", isOn: $airpods)
