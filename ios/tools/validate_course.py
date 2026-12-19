@@ -13,7 +13,7 @@ TARGET = {"N5": 40, "N4": 45, "N3": 60, "N2": 60, "N1": 60}
 
 errors, warnings = [], []
 # same kana, different words (not spelling variants)
-DIFFERENT = [{"おる", "折る"}]
+DIFFERENT = [{"おる", "折る"}, {"うんと", "うん"}, {"察する", "さっと"}]
 def err(where, msg): errors.append(f"{where}: {msg}")
 def warn(where, msg): warnings.append(f"{where}: {msg}")
 
@@ -164,7 +164,7 @@ def extra_check(levels):
     seen = {}
     def keys(ww):
         r = reading(ww)
-        return {r, re.sub("する$", "", r), re.sub("に$", "", r)} - {""}
+        return {r, re.sub("する$", "", r), re.sub("に$", "", r), re.sub("と$", "", r)} - {""}
     order = [(lv, sk) for lv in ["N5", "N4", "N3", "N2", "N1"] for sk in SKEL[lv]]
     data = {}
     for lv, sk in order:
@@ -190,6 +190,14 @@ def extra_check(levels):
                 for (w2, p2) in seen.get("~" + k, []):
                     if report and p2 != p and {p, p2} not in DIFFERENT and (not any(is_kanji(x) for x in p) or not any(is_kanji(x) for x in p2) or re.sub("する$|に$", "", p) == re.sub("する$|に$", "", p2)):
                         err(where, f"extra word {p} is {p2} again (taught in {w2})")
+            # the same word in another spelling (改ざん／改竄, 照れくさい／照れ臭い, 勝気／勝ち気, 未曽有／未曾有): same
+            # reading, and the kanji of one are all in the other
+            kj = lambda t: set(c for c in t if is_kanji(c) or c in "曽曾") - set("々")
+            for k in keys(ww):
+                for (w2, p2) in seen.get("~" + k, []):
+                    a1, a2 = kj(p.replace("曽", "曾")), kj(p2.replace("曽", "曾"))
+                    if report and p2 != p and a1 and a2 and (a1 <= a2 or a2 <= a1) and {p, p2} not in DIFFERENT:
+                        err(where, f"extra word {p} is {p2} in another spelling (taught in {w2})")
             if p in seen:
                 if report: err(where, f"extra word {p} already taught in {seen[p]}")
             else: seen[p] = where + " (延伸)"
