@@ -8,7 +8,7 @@ enum Lang: String, Codable, CaseIterable, Identifiable {
     /// locale for Apple's speech recognizer and voices
     var locale: String { switch self { case .ja: "ja-JP"; case .yue: "zh-HK"; case .zh: Me.mandarinLocale; case .en: "en-US" } }
     /// its own name, on the language chip
-    var name: String { switch self { case .ja: "日本語"; case .yue: "廣東話"; case .zh: Me.hans ? "国语" : "國語"; case .en: "English" } }
+    var name: String { switch self { case .ja: "日本語"; case .yue: "廣東話"; case .zh: Me.hans ? "普通话" : "國語"; case .en: "English" } }
     /// in the user's language, for menus
     var label: String { switch self { case .ja: L("日文"); case .yue: L("廣東話"); case .zh: L("國語"); case .en: L("英文") } }
     var short: String { switch self { case .ja: "日"; case .yue: "粵"; case .zh: "國"; case .en: "EN" } }
@@ -28,7 +28,9 @@ enum Lang: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .ja: return "natural Japanese"
         case .yue: return "natural spoken Hong Kong Cantonese, written in \(script) with colloquial Cantonese words (係、唔、咗、嘅、喺、佢、乜嘢 etc.), not Standard Written Chinese and not Mandarin"
-        case .zh: return "natural standard written Chinese as a Mandarin speaker would say it (書面語／普通話), in \(script); never use Cantonese colloquial words such as 係、唔、咗、嘅、喺、佢"
+        case .zh: return Me.hans
+            ? "natural standard written Chinese as a mainland China Mandarin speaker would say it (普通话), in Simplified Chinese characters with mainland wording (e.g. 出租车, 地铁, 视频, 软件); never use Cantonese colloquial words such as 系、唔、咗、嘅、喺、佢"
+            : "natural standard written Chinese as a Taiwan Mandarin speaker would say it (國語), in Traditional Chinese characters with Taiwan wording (e.g. 計程車, 捷運, 影片, 軟體); never use Cantonese colloquial words such as 係、唔、咗、嘅、喺、佢"
         case .en: return "natural, clear English"
         }
     }

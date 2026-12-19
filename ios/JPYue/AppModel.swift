@@ -31,6 +31,7 @@ final class AppModel: ObservableObject {
         if ProcessInfo.processInfo.environment["SEED30"] == "1" { Self.seedBuild30() }
         #endif
         Store.migrate()
+        Me.migrate()
         history = Store.loadCurrent()
         convos = Store.loadConvos()
     }

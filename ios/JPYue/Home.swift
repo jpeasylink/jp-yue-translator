@@ -16,6 +16,13 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L("日粵翻譯")).font(.largeTitle.weight(.bold))
                     Text(L("揀你想用嘅功能")).font(.subheadline).foregroundStyle(Theme.muted)
+                    // build 50: the language in use; tap to change it in 設定
+                    Button { settings() } label: {
+                        Text("🌐 " + Me.choice.name + (Me.choice == .en ? "" : "　" + Me.choice.detail))
+                            .font(.footnote.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(Theme.card, in: Capsule()).foregroundStyle(.white)
+                    }
+                    .padding(.top, 4)
                 }
                 .padding(.top, 8).padding(.bottom, 4)
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {

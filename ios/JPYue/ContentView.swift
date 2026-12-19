@@ -551,22 +551,11 @@ struct SettingsView: View {
                 } header: { Text("Anthropic API key") } footer: { Text(L("存喺 iPhone 嘅鑰匙圈（Keychain），只會直接傳去 Anthropic。")) }
                 Section {
                     // build 45: the other person always speaks Japanese; this is the user's own language
-                    Picker(L("我嘅語言"), selection: $myLang) {
-                        Text("廣東話").tag("yue")
-                        Text(script == "hans" ? "国语（普通话）" : "國語（普通話）").tag("zh")
-                        Text("English").tag("en")
-                    }
-                    if myLang != "en" {
-                        Picker(L("字體"), selection: $script) {
-                            Text("繁體").tag("hant")
-                            Text("简体").tag("hans")
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    if myLang == "zh" {
-                        Picker(L("國語口音（聽寫同讀音）"), selection: $mandarin) {
-                            Text(L("台灣")).tag("tw")
-                            Text(L("中國大陸")).tag("cn")
+                    // build 50: one setting, four choices
+                    Picker(L("語言"), selection: Binding(get: { _ = myLang; _ = script; _ = mandarin; return Me.choice },
+                                                       set: { Me.choice = $0; myLang = Me.lang.rawValue; script = UserDefaults.standard.string(forKey: K.script) ?? "hant"; mandarin = UserDefaults.standard.string(forKey: K.mandarin) ?? "tw" })) {
+                        ForEach(Me.Choice.allCases) { c in
+                            Text(c.name + (c == .en ? "" : "　" + c.detail)).tag(c)
                         }
                     }
                 } footer: { Text(L("對方一律講日文。翻譯、字幕、會話準備、學日文都會用你揀嘅語言。")) }
