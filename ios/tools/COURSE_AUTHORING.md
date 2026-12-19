@@ -95,3 +95,18 @@ Every run of kanji in any Japanese field is followed immediately by its hiragana
 lessons, grammar points vs skeleton and quiz shape. Fix every ERROR in your files. Errors from lessons that are
 not yours (missing files of other writers, duplicates in other lessons) can be ignored.
 Write the JSON with a real JSON encoder or carefully by hand; it must parse.
+
+## Readings in exercises (build 38)
+
+Learners must see readings on **all Japanese** in exercises, not only in example sentences:
+
+- `choices`: a Japanese option carries readings like any Japanese text: `看護師[かんごし]`, `医者[いしゃ]`,
+  `食[た]べます`. Cantonese options stay plain (`醫生`, `學生`). Decide by meaning: in 「「護士」日文係邊個？」 the
+  options are Japanese; in 「「銀行[ぎんこう]」係咩意思？」 they are Cantonese.
+- `q` and `why` (Cantonese with Japanese inside): every Japanese word gets its reading, Cantonese never does:
+  `看護師[かんごし]＝護士；医者[いしゃ]係醫生。`. Japanese written in kanji only (医者, 日本) needs it too —
+  the validator can't always tell, so judge each one.
+- **Reading questions** (the item tests how a word is read — 「「学生」點讀？」 with kana options, or 「「がくせい」
+  漢字點寫？」 with kanji options): still write all readings in the data, and add `"rq": true` to the item.
+  The app hides every reading of that item until the learner answers, then shows them.
+  (For "which kanji is がくせい", the kanji options carry readings too; they are hidden until answered.)

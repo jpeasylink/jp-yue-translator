@@ -165,6 +165,10 @@ struct QuizItem: Codable, Hashable, Identifiable {
     var choices: [String] = []
     var answer: Int = 0
     var why: String = ""
+    /// the question tests the reading itself: readings stay hidden until it is answered (build 38)
+    var rq: Bool = false
+    /// listening: the Cantonese meaning of what is read out, shown after answering
+    var audioYue: String? = nil
     var id: String { kind + q + (audio ?? "") + choices.joined() }
 }
 
@@ -569,11 +573,11 @@ extension CourseGrammar {
 }
 
 extension QuizItem {
-    enum CodingKeys: String, CodingKey { case kind, q, audio, choices, answer, why }
+    enum CodingKeys: String, CodingKey { case kind, q, audio, choices, answer, why, rq, audioYue }
     init(from dec: Decoder) throws {
         let c = try dec.container(keyedBy: CodingKeys.self)
         kind = c.v(.kind, "mc"); q = c.v(.q, ""); audio = c.v(.audio, nil as String?)
-        choices = c.v(.choices, []); answer = c.v(.answer, -1); why = c.v(.why, "")
+        choices = c.v(.choices, []); answer = c.v(.answer, -1); why = c.v(.why, ""); rq = c.v(.rq, false); audioYue = c.v(.audioYue, nil as String?)
     }
 }
 

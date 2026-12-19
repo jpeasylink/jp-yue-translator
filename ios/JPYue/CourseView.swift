@@ -385,12 +385,14 @@ struct QuizView<Next: View>: View {
                             .background(Theme.accent(.jp), in: Capsule()).foregroundStyle(.white)
                     }
                 }
+                // a question on how a word is read shows no readings until it is answered
+                let hide = q.rq && picked == nil
                 let p = Furigana.parse(q.q)
-                RubyText(text: p.text, rb: p.pairs, size: 20, color: .white, onlyGiven: true)
+                RubyText(text: p.text, rb: hide ? [] : p.pairs, size: 20, color: .white, onlyGiven: true)
                 ForEach(Array(q.choices.enumerated()), id: \.offset) { k, c in
                     Button { choose(k, q) } label: {
                         HStack {
-                            Text(c).font(.body).multilineTextAlignment(.leading)
+                            MixedText(s: hide ? Furigana.parse(c).text : c, size: 17)
                             Spacer()
                             if picked != nil && k == q.answer { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
                             else if picked == k { Image(systemName: "xmark.circle.fill").foregroundStyle(.red) }
@@ -402,8 +404,16 @@ struct QuizView<Next: View>: View {
                     .disabled(picked != nil)
                 }
                 if let pk = picked {
-                    Text((pk == q.answer ? "✅ 啱！" : "❌ 唔啱。") + q.why).font(.subheadline).foregroundStyle(pk == q.answer ? .green : Theme.warn)
-                    if q.kind == "listen", let a = q.audio { JaCard(ja: a, size: 17, shadow: false) }
+                    // a listening question shows what was said once it is answered (build 38)
+                    if q.kind == "listen", let a = q.audio {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("🔊 原句").font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
+                            JaCard(ja: a, yue: q.audioYue ?? "", size: 19, shadow: true)
+                        }
+                        .padding(12)
+                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    MixedText(s: (pk == q.answer ? "✅ 啱！" : "❌ 唔啱。") + q.why, size: 15, color: pk == q.answer ? .systemGreen : UIColor(Theme.warn))
                     Button(i + 1 < items.count ? "下一題 ›" : "睇結果") {
                         if i + 1 < items.count { i += 1; picked = nil; autoplay() } else {
                             finished = true

@@ -63,26 +63,62 @@ def check_yue(where, s, field):
     if not s.strip(): err(where, f"{field} is empty")
     if BR.search(s): err(where, f"{field} has [brackets]: {s}")
 
+# every word taught (kanji spelling), to spot a Japanese word left without readings in mixed text
+JA_WORDS = set()
+for _f in os.listdir(DATA):
+    if _f.startswith("course-N"):
+        try:
+            for _w in json.load(open(os.path.join(DATA, _f), encoding="utf-8")).get("vocab", []):
+                _p = plain(_w.get("w", "")).lstrip("〜")
+                if any(is_kanji(x) for x in _p): JA_WORDS.add(_p)
+        except Exception: pass
+
+def check_mixed(where, s, field, whole_word=False):
+    """Cantonese text that may hold Japanese: readings that are there must be well-formed, and Japanese must have them.
+    A kanji run is Japanese when it touches kana, or sits inside 「…」 together with kana."""
+    for m in BR.finditer(s):
+        r = m.group(1)
+        if not r or not all(is_hira(x) for x in r): err(where, f"{field}: reading 「{r}」 is not hiragana: {s}")
+        if m.start() == 0 or not is_kanji(s[m.start() - 1]): err(where, f"{field}: reading 「{r}」 does not follow kanji: {s}")
+    t = s
+    quoted = [(a.start(), a.end()) for a in re.finditer(r"「[^」]*」", t)]
+    for run in re.finditer(r"[\u3400-\u9fff々ヶ]+", t):
+        a, b = run.start(), run.end()
+        if b < len(t) and t[b] in "[［": continue
+        touches = (a > 0 and is_kana(t[a - 1])) or (b < len(t) and is_kana(t[b]))
+        inq = any(qa < a and b < qb and any(is_kana(x) for x in BR.sub("", t[qa:qb])) for qa, qb in quoted)
+        if touches or inq:
+            err(where, f"{field}: Japanese 「{run.group()}」 has no reading: {s}")
+    if whole_word and not BR.search(s):
+        w = s.strip().lstrip("〜")
+        if w in JA_WORDS:
+            warn(where, f"{field} 「{w}」 is a course word with no readings (fine only if it is Cantonese here)")
+
 def check_quiz_item(where, q, japanese_q):
     for k in ("q", "why"):
         if not str(q.get(k, "")).strip(): err(where, f"quiz {k} empty")
     ch = q.get("choices", [])
     if len(ch) != 4: err(where, f"quiz needs 4 choices: {q.get('q')}")
     if len(set(c.strip() for c in ch)) != len(ch): err(where, f"quiz choices repeat: {ch}")
-    if any(not c.strip() or BR.search(c) for c in ch): err(where, f"quiz choice empty or has brackets: {ch}")
+    if any(not c.strip() for c in ch): err(where, f"quiz choice empty: {ch}")
+    if len(set(plain(c).strip() for c in ch)) != len(ch): err(where, f"quiz choices repeat without readings: {ch}")
+    for c in ch: check_mixed(where, c, "choice", whole_word=True)
+    check_mixed(where, q.get("why", ""), "why")
     a = q.get("answer")
     if not isinstance(a, int) or not 0 <= a < len(ch): err(where, f"quiz answer index bad: {q.get('q')}")
     if q.get("kind") == "listen":
         if not q.get("audio"): err(where, f"listen item without audio: {q.get('q')}")
         else: check_ja(where, q["audio"], "quiz audio")
+        if not str(q.get("audioYue") or "").strip(): err(where, f"listen item without audioYue: {q.get('audio')}")
+        elif BR.search(q["audioYue"]): err(where, f"audioYue has [brackets]: {q['audioYue']}")
     elif q.get("audio"): err(where, f"non-listen item has audio: {q.get('q')}")
     if q.get("kind") == "fill":
         if "＿＿" not in q.get("q", ""): err(where, f"fill item without ＿＿: {q.get('q')}")
         check_ja(where, q.get("q", ""), "fill q")
-    elif BR.search(q.get("q", "")):
-        # mixed Cantonese/Japanese question: only check the readings that are there
-        for m in BR.finditer(q["q"]):
-            if not all(is_hira(x) for x in m.group(1)): err(where, f"q reading not hiragana: {q['q']}")
+    else:
+        check_mixed(where, q.get("q", ""), "q")
+    if q.get("rq") and not BR.search(q.get("q", "") + "".join(ch)):
+        err(where, f"reading question without any readings to reveal: {q.get('q')}")
 
 def lesson(lv, sk, seen):
     where = sk["id"]
