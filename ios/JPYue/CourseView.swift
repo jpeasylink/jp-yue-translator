@@ -214,6 +214,8 @@ struct LessonView: View {
     @ObservedObject var cm: CourseModel
     @Binding var path: [CourseRoute]
     @State private var tab = 0
+    @State private var showExtra = false
+    @State private var practiceExtra = false
 
     var body: some View {
         ScrollView {
@@ -230,7 +232,19 @@ struct LessonView: View {
                     case 1: grammar(c)
                     case 2: examples(c)
                     default:
-                        PracticeView(cm: cm, scope: lesson.id, bank: c.quiz, size: 10) { s in cm.finishQuiz(lesson.id, score: s); cm.learnt(lesson) } next: { nextButton }
+                        if !c.extraQuiz.isEmpty {
+                            Picker("", selection: $practiceExtra) {
+                                Text("課文練習").tag(false); Text("延伸生字練習").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                        }
+                        if practiceExtra && !c.extraQuiz.isEmpty {
+                            PracticeView(cm: cm, scope: lesson.id + "+x", bank: c.extraQuiz, size: 10) { _ in cm.learntExtra(lesson) } next: { EmptyView() }
+                                .id("x")
+                        } else {
+                            PracticeView(cm: cm, scope: lesson.id, bank: c.quiz, size: 10) { s in cm.finishQuiz(lesson.id, score: s); cm.learnt(lesson) } next: { nextButton }
+                                .id("q")
+                        }
                     }
                 } else {
                     notYet
@@ -270,22 +284,21 @@ struct LessonView: View {
     private func vocab(_ c: LessonContent) -> some View {
         LazyVStack(alignment: .leading, spacing: 10) {
             Text("\(c.vocab.count) 個生字。撳 ▶️ 聽讀音，🎤 跟住講練發音。").font(.footnote).foregroundStyle(Theme.muted)
-            ForEach(c.vocab) { w in
-                VStack(alignment: .leading, spacing: 8) {
-                    let p = Furigana.parse(w.w)
-                    RubyText(text: p.text, rb: p.pairs, size: 26, color: .white)
-                    HStack(spacing: 8) {
-                        Text(w.yue).font(.body.weight(.semibold))
-                        if !w.pos.isEmpty { Text(w.pos).font(.caption).foregroundStyle(Theme.muted) }
+            ForEach(c.vocab) { w in wordCard(w) }
+            if !c.extra.isEmpty {
+                Button { withAnimation { showExtra.toggle() } } label: {
+                    HStack {
+                        Text("📖 延伸生字（\(c.extra.count) 個）").font(.headline)
                         Spacer()
-                        CourseChip(t: "▶️ 個字") { model.speaker.speak(p.text, side: .jp, lang: .ja) }
+                        Image(systemName: showExtra ? "chevron.up" : "chevron.down")
                     }
-                    Divider().overlay(Color.white.opacity(0.1))
-                    if !w.ex.ja.isEmpty { JaCard(ja: w.ex.ja, yue: w.ex.yue, size: 17) }
-                    else { JaCard(ja: w.w, size: 17) }
+                    .padding(14).background(Theme.card, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(.white)
                 }
-                .padding(12)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+                if showExtra {
+                    Text("同呢課主題有關、達到呢級程度要識嘅字。學完喺「練習」揀「延伸生字練習」，做完會加入溫習卡。")
+                        .font(.footnote).foregroundStyle(Theme.muted)
+                    ForEach(c.extra) { w in wordCard(w) }
+                }
             }
             if cm.busy == lesson.id + "+" {
                 HStack(spacing: 8) { ProgressView(); Text("加緊生字…").foregroundStyle(Theme.muted) }
@@ -296,6 +309,24 @@ struct LessonView: View {
                     .disabled(cm.busy != nil)
             }
         }
+    }
+
+    private func wordCard(_ w: CourseWord) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            let p = Furigana.parse(w.w)
+            RubyText(text: p.text, rb: p.pairs, size: 26, color: .white)
+            HStack(spacing: 8) {
+                Text(w.yue).font(.body.weight(.semibold))
+                if !w.pos.isEmpty { Text(w.pos).font(.caption).foregroundStyle(Theme.muted) }
+                Spacer()
+                CourseChip(t: "▶️ 個字") { model.speaker.speak(p.text, side: .jp, lang: .ja) }
+            }
+            Divider().overlay(Color.white.opacity(0.1))
+            if !w.ex.ja.isEmpty { JaCard(ja: w.ex.ja, yue: w.ex.yue, size: 17) }
+            else { JaCard(ja: w.w, size: 17) }
+        }
+        .padding(12)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func grammar(_ c: LessonContent) -> some View {

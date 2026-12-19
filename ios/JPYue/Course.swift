@@ -208,6 +208,9 @@ struct LessonContent: Codable, Hashable {
     var vocab: [CourseWord] = []
     var grammar: [CourseGrammar] = []
     var quiz: [QuizItem] = []
+    /// 延伸生字 (build 41): more words on the lesson's theme towards the level's full scope, with their own practice
+    var extra: [CourseWord] = []
+    var extraQuiz: [QuizItem] = []
 }
 
 struct LevelTest: Codable, Hashable {
@@ -438,6 +441,16 @@ final class CourseModel: ObservableObject {
     func learnt(_ l: CourseLesson) {
         if let c = content(l.id) { addCards(l, c) }
     }
+    /// the 延伸生字 join the review cards once their practice is done (not all at once on opening the lesson)
+    func learntExtra(_ l: CourseLesson) {
+        guard let c = content(l.id) else { return }
+        var have = Set(cards.map(\.id))
+        for w in c.extra where !have.contains("w:" + w.id) {
+            cards.append(SRSCard(id: "w:" + w.id, lesson: l.id, front: w.w, back: w.yue + (w.pos.isEmpty ? "" : "（\(w.pos)）"), extra: w.ex.ja))
+            have.insert("w:" + w.id)
+        }
+        saveCards()
+    }
 
     func generate(_ l: CourseLesson) async {
         guard busy == nil else { return }
@@ -625,12 +638,14 @@ extension QuizItem {
 }
 
 extension LessonContent {
-    enum CodingKeys: String, CodingKey { case vocab, grammar, quiz }
+    enum CodingKeys: String, CodingKey { case vocab, grammar, quiz, extra, extraQuiz }
     init(from dec: Decoder) throws {
         let c = try dec.container(keyedBy: CodingKeys.self)
         vocab = c.v(.vocab, [CourseWord]()).filter { !$0.w.isEmpty && !$0.yue.isEmpty }
         grammar = c.v(.grammar, [CourseGrammar]()).filter { !$0.p.isEmpty }
         quiz = c.v(.quiz, [])
+        extra = c.v(.extra, [CourseWord]()).filter { !$0.w.isEmpty && !$0.yue.isEmpty }
+        extraQuiz = c.v(.extraQuiz, [])
     }
 }
 

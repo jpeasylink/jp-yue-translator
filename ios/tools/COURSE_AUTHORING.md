@@ -148,3 +148,25 @@ e.g. two time/place phrases that can swap — merge them into one piece instead)
 **Level tests:** `items` is a bank of **60–100** (keep the 20 there): ≥15 mc, ≥15 fill, ≥10 listen (with audioYue),
 ≥6 `read` on the `passage` (a test draws 4 read + 16 others). You may lengthen the passage so it supports the extra
 read questions (keep the existing read questions correct). Test items cover the whole level's vocab and grammar.
+
+## 延伸生字 — extension words (build 41+)
+
+To reach the real scope of each level, every lesson gets a second word list, `extra`, shown collapsed under the
+lesson's own words, with its own practice bank `extraQuiz`. Both are new top-level keys in the lesson file:
+
+```json
+{"vocab": [...], "grammar": [...], "quiz": [...],
+ "extra": [ {same shape as vocab: w, yue, pos, ex{ja,yue}} ],
+ "extraQuiz": [ {same shape as quiz items} ]}
+```
+
+- **Words:** real words at **this level** (not easier: anything a learner of the earlier levels must already know
+  is not an extension word here; not harder either), on or near the lesson's theme, the ones a learner at this level
+  most needs (frequency first: everyday, news, work, study). Same quality rules as `vocab`: readings, natural
+  Cantonese meaning, part of speech, one natural example sentence that uses the word, with readings and Cantonese.
+- **No duplicates anywhere in the course** (any lesson's `vocab` or `extra`, any level, any spelling). Check with
+  `python3 tools/list_words.py` (every word already in the course, with readings) before choosing, and the validator.
+- **`extraQuiz`:** about one item per 3 extra words; **every extra word must appear in some item** (q, choices,
+  audio or parts). Mostly `mc` (「X[よみ]」係咩意思？ with Cantonese options; 「Cantonese」日文係邊個？ with four extra
+  words as options), some `fill` (the word in a sentence), some `listen` (audio + audioYue), a few `"rq": true`
+  reading questions. No `read`. Same one-correct-answer and readings rules as the main quiz; no `g` needed.

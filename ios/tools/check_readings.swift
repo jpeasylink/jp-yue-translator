@@ -40,7 +40,8 @@ var n = 0, diff = 0
 for path in CommandLine.arguments.dropFirst() {
     guard let d = FileManager.default.contents(atPath: path),
           let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-          let vocab = j["vocab"] as? [[String: Any]] else { continue }
+          let vocab0 = j["vocab"] as? [[String: Any]] else { continue }
+    let vocab = vocab0 + ((j["extra"] as? [[String: Any]]) ?? [])
     for v in vocab {
         guard let w = v["w"] as? String, w.contains("[") else { continue }
         let (text, given) = split(w)

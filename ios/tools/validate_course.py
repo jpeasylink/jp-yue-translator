@@ -148,23 +148,76 @@ def check_quiz_item(where, q, japanese_q):
     if q.get("rq") and not BR.search(q.get("q", "") + "".join(ch)):
         err(where, f"reading question without any readings to reveal: {q.get('q')}")
 
+def check_word_fields(where, w):
+    ww = w.get("w", "")
+    check_ja(where, ww, f"word {ww}")
+    check_yue(where, w.get("yue", ""), f"word {ww} yue")
+    if not w.get("pos", "").strip(): err(where, f"word {ww} pos empty")
+    ex = w.get("ex") or {}
+    if not ex.get("ja", "").strip(): err(where, f"word {ww} has no example")
+    check_ja(where, ex.get("ja", ""), f"word {ww} ex.ja")
+    check_yue(where, ex.get("yue", ""), f"word {ww} ex.yue")
+
+def extra_check(levels):
+    """延伸生字 (build 41): same checks as lesson words; never a word taught anywhere else in the course (core words
+    of every lesson count first, then the extras in course order); every extra word practised in extraQuiz."""
+    seen = {}
+    def keys(ww):
+        r = reading(ww)
+        return {r, re.sub("する$", "", r), re.sub("に$", "", r)} - {""}
+    order = [(lv, sk) for lv in ["N5", "N4", "N3", "N2", "N1"] for sk in SKEL[lv]]
+    data = {}
+    for lv, sk in order:
+        pth = os.path.join(DATA, f"course-{sk['id']}.json")
+        if not os.path.exists(pth): continue
+        try: data[sk["id"]] = json.load(open(pth, encoding="utf-8"))
+        except Exception: continue
+        for w in data[sk["id"]].get("vocab", []):
+            p = plain(w.get("w", "")); seen.setdefault(p, sk["id"])
+            for k in keys(w.get("w", "")): seen.setdefault("~" + k, []).append((sk["id"], p))
+    counts = {}
+    for lv, sk in order:
+        c = data.get(sk["id"])
+        if not c: continue
+        where = sk["id"]
+        ex, xq = c.get("extra", []), c.get("extraQuiz", [])
+        counts[lv] = counts.get(lv, 0) + len(ex)
+        report = lv in levels
+        for w in ex:
+            ww = w.get("w", ""); p = plain(ww)
+            if report: check_word_fields(where, w)
+            for k in keys(ww):
+                for (w2, p2) in seen.get("~" + k, []):
+                    if report and p2 != p and {p, p2} not in DIFFERENT and (not any(is_kanji(x) for x in p) or not any(is_kanji(x) for x in p2) or re.sub("する$|に$", "", p) == re.sub("する$|に$", "", p2)):
+                        err(where, f"extra word {p} is {p2} again (taught in {w2})")
+            if p in seen:
+                if report: err(where, f"extra word {p} already taught in {seen[p]}")
+            else: seen[p] = where + " (延伸)"
+            for k in keys(ww): seen.setdefault("~" + k, []).append((where + " (延伸)", p))
+        if not report: continue
+        if ex and not xq: err(where, "extra words but no extraQuiz")
+        if xq and not ex: err(where, "extraQuiz but no extra words")
+        for q in xq: check_quiz_item(where + "+x", q, False)
+        if any(q.get("kind") == "read" for q in xq): err(where, "extraQuiz cannot have read items")
+        text = plain(" ".join(str(q.get(k) or "") for q in xq for k in ("q", "audio")) + " ".join(x for q in xq for x in q.get("choices", []) + q.get("parts", [])))
+        for w in ex:
+            if stem(w.get("w", "")) not in text: err(where, f"extra word {plain(w.get('w',''))} is not in any extraQuiz item")
+    return counts
+
 def lesson(lv, sk, seen):
     where = sk["id"]
     path = os.path.join(DATA, f"course-{sk['id']}.json")
     if not os.path.exists(path): err(where, "file missing"); return None
     try: c = json.load(open(path, encoding="utf-8"))
     except Exception as e: err(where, f"does not parse: {e}"); return None
-    if set(c) != {"vocab", "grammar", "quiz"}: err(where, f"top-level keys {sorted(c)}")
+    if not {"vocab", "grammar", "quiz"} <= set(c) <= {"vocab", "grammar", "quiz", "extra", "extraQuiz"}:
+        err(where, f"top-level keys {sorted(c)}")
     vocab = c.get("vocab", [])
     if len(vocab) < TARGET[lv]: err(where, f"only {len(vocab)} words (target {TARGET[lv]})")
     for w in vocab:
         ww = w.get("w", "")
-        check_ja(where, ww, f"word {ww}")
-        check_yue(where, w.get("yue", ""), f"word {ww} yue")
-        if not w.get("pos", "").strip(): err(where, f"word {ww} pos empty")
+        check_word_fields(where, w)
         ex = w.get("ex") or {}
-        check_ja(where, ex.get("ja", ""), f"word {ww} ex.ja")
-        check_yue(where, ex.get("yue", ""), f"word {ww} ex.yue")
         p = plain(ww)
         # the same word in another spelling: kana vs kanji (のど / 喉[のど]), with or without する / に, お〜
         r = reading(ww)
@@ -292,9 +345,11 @@ def main():
         test(lv)
         counts[lv] = (len(SKEL[lv]), nw, ng, nq)
         span_check(lv)
+    xc = extra_check(levels)
     for w in warnings: print("warn ", w)
     for e in errors: print("ERROR", e)
-    for lv, (l, w, g, q) in counts.items(): print(f"{lv}: {l} lessons, {w} words, {g} grammar points, {q} exercises")
+    for lv, (l, w, g, q) in counts.items():
+        print(f"{lv}: {l} lessons, {w} words + {xc.get(lv, 0)} 延伸 = {w + xc.get(lv, 0)}, {g} grammar points, {q} exercises")
     print(f"{len(errors)} errors, {len(warnings)} warnings")
     sys.exit(1 if errors else 0)
 
