@@ -464,7 +464,7 @@ struct HalfView: View {
                     HStack(spacing: 4) {
                         Spacer()
                         if side == .hk, let a = m.audio { iconButton("waveform") { model.speaker.playClip(a, side: side) } }
-                        iconButton("speaker.wave.2") { model.speaker.speak(m.out, side: side, lang: m.outLang) }
+                        iconButton("speaker.wave.2") { model.speaker.speak(m.out, side: side, lang: m.outLang, toOther: true) }
                         if side == .hk { iconButton("pencil") { startEdit(m, "out") } }
                     }
                 }
@@ -520,9 +520,9 @@ struct SettingsView: View {
                     Toggle("日文加五十音讀音，我講廣東話嘅句加回譯同英文對照", isOn: $extras)
                 }
                 Section {
-                    Toggle("AirPods 模式", isOn: $airpods)
+                    Toggle("有耳機都用喇叭讀出（俾對方聽）", isOn: $airpods)
                 } footer: {
-                    Text("戴住耳機時：俾對方（上面）嘅翻譯喺電話喇叭讀出，俾你（下面）嘅翻譯只喺耳機度聽。咪會用電話本身嘅咪聽兩個人講嘢。")
+                    Text("戴住耳機（AirPods 或有線）時，所有聲都喺耳機播。開咗呢個：喺翻譯頁，俾對方（上面）嘅日文翻譯會改喺電話喇叭讀出，俾你嘅照樣喺耳機。咪一律用電話本身嘅咪。")
                 }
                 Section("講嘢") {
                     Picker("停頓幾耐先翻譯", selection: $silence) {

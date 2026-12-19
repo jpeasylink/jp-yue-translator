@@ -196,7 +196,7 @@ final class AppModel: ObservableObject {
                 }
                 update(id) { $0.out = g.out; $0.guess = g.guess; $0.done = true }
                 save()
-                if d.flag(K.speak, true) { speaker.speak(g.out, side: side.other, lang: m.outLang) }
+                if d.flag(K.speak, true) { speaker.speak(g.out, side: side.other, lang: m.outLang, toOther: true) }
                 enrich(id)
             } catch {
                 update(id) { $0.out = "（翻譯失敗：\(error.localizedDescription)）"; $0.done = true; $0.failed = true }

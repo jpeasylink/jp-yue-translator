@@ -161,30 +161,50 @@ final class SpeechInput {
     }
 }
 
-/// Where sound goes. In AirPods mode the Japanese voice plays on the phone's speaker for the other person,
-/// and the Cantonese voice only in the earphones; the phone's own mic keeps listening to both people.
+/// Where sound goes. With headphones (wired, AirPods or other Bluetooth) everything plays in the headphones on every
+/// page, in high quality (A2DP), while the phone's own mic keeps listening; without them it plays loud on the speaker.
+/// Only on the translate page, with the setting 「有耳機都用喇叭讀出」 on, the translation for the other person
+/// (Japanese) plays on the phone's speaker so they can hear it. (build 39: before, Bluetooth was only allowed with
+/// that setting on, so AirPods were never used, and with it on every Japanese voice went to the speaker.)
 enum AudioRoute {
-    static var airpods: Bool { UserDefaults.standard.flag(K.airpods, false) }
+    /// 「有耳機都用喇叭讀出（俾對方聽）」 — translate page only
+    static var speakerForOther: Bool { UserDefaults.standard.flag(K.airpods, false) }
+    private static var watching: NSObjectProtocol?
 
-    static func configure(speakFor side: Side? = nil) throws {
+    static func configure(speakFor side: Side? = nil, toOther: Bool = false) throws {
         let s = AVAudioSession.sharedInstance()
-        var opts: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .duckOthers]
-        if airpods { opts.insert(.allowBluetoothA2DP) }
-        try s.setCategory(.playAndRecord, mode: .default, options: opts)
+        try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers, .allowBluetoothA2DP])
         try s.setActive(true, options: .notifyOthersOnDeactivation)
-        if airpods {
-            if let mic = s.availableInputs?.first(where: { $0.portType == .builtInMic }) { try? s.setPreferredInput(mic) }
-            try? s.overrideOutputAudioPort(side == .jp ? .speaker : .none)
-        } else {
-            try? s.overrideOutputAudioPort(.none)
+        watchRoute()
+        useBuiltInMic(s)
+        let loud = toOther && side == .jp && speakerForOther && headphonesOn
+        try? s.overrideOutputAudioPort(loud ? .speaker : .none)
+    }
+
+    /// recognition always uses the phone's mic (AirPods' A2DP has no mic, and the phone hears both people)
+    private static func useBuiltInMic(_ s: AVAudioSession) {
+        if let mic = s.availableInputs?.first(where: { $0.portType == .builtInMic }) { try? s.setPreferredInput(mic) }
+    }
+
+    /// headphones plugged in or connected mid-way: stop any speaker override so sound moves to them
+    private static func watchRoute() {
+        guard watching == nil else { return }
+        watching = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { n in
+            let r = (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
+            if r == .newDeviceAvailable || r == .oldDeviceUnavailable {
+                let s = AVAudioSession.sharedInstance()
+                try? s.overrideOutputAudioPort(.none)
+                useBuiltInMic(s)
+            }
         }
     }
 
     /// subtitle mode: only listen, and let a podcast in another app keep playing
     static func configureForListening() throws {
         let s = AVAudioSession.sharedInstance()
-        try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .mixWithOthers])
+        try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .mixWithOthers, .allowBluetoothA2DP])
         try s.setActive(true)
+        watchRoute()
         if let mic = s.availableInputs?.first(where: { $0.portType == .builtInMic }) { try? s.setPreferredInput(mic) }
     }
 
@@ -218,9 +238,10 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
     /// side: who it is read to (decides the speaker in AirPods mode); lang: its language (default: that side's)
     /// then: called when it has finished speaking (not when it is stopped)
-    func speak(_ text: String, side: Side, lang: Lang? = nil, rate: Float? = nil, then: (() -> Void)? = nil) {
+    /// toOther: a translation read out on the translate page for the other person (may go to the speaker, see AudioRoute)
+    func speak(_ text: String, side: Side, lang: Lang? = nil, rate: Float? = nil, toOther: Bool = false, then: (() -> Void)? = nil) {
         guard !text.isEmpty else { then?(); return }
-        try? AudioRoute.configure(speakFor: side)
+        try? AudioRoute.configure(speakFor: side, toOther: toOther)
         done = nil
         synth.stopSpeaking(at: .immediate)
         done = then
