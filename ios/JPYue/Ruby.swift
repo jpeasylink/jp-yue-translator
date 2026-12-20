@@ -103,8 +103,11 @@ struct RubyText: UIViewRepresentable {
         // characters that may not start a line: they stay at the end of the line before
         let noStart = Set("、。，．,.！!？?）)」』】〉》・ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ…")
         let maxW = (width ?? .greatestFiniteMagnitude) - 2
-        func piece(_ t: String, _ reading: String?, _ align: CTRubyAlignment = .center) -> NSAttributedString {
+        func piece(_ t: String, _ reading: String?) -> NSAttributedString {
             guard let reading else { return NSAttributedString(string: t, attributes: base) }
+            // a reading wider than its kanji (私 わたし) at the start of a line starts at the line's edge, so the kanji
+            // lines up with the text below instead of being pushed in (build 51); otherwise it is centred over the kanji
+            let align: CTRubyAlignment = reading.count > 2 * t.count ? .lineEdge : .center
             let ruby = CTRubyAnnotationCreateWithAttributes(align, .auto, .before, reading as CFString,
                                                             [kCTRubyAnnotationSizeFactorAttributeName: 0.5] as CFDictionary)
             var a = base

@@ -611,9 +611,9 @@ struct SettingsView: View {
                     }
                     Toggle(L("自動錄低每句原聲"), isOn: $record)
                     HStack {
-                        Button(L("🔊 試日文")) { model.speaker.speak("こんにちは。翻訳アプリのテストです。", side: .jp, lang: .ja) }
+                        Button(L("試聽日文")) { model.speaker.speak("こんにちは。翻訳アプリのテストです。", side: .jp, lang: .ja) }
                         Spacer()
-                        Button("🔊 " + Me.lang.label) {
+                        Button(L("試聽\(Me.lang.label)")) {
                             let me = Me.lang
                             let t = me == .en ? "Hello, this is a test of the translator app." : me == .zh ? "你好，這是翻譯App的語音測試。" : "你好，呢個係翻譯App嘅試聲。"
                             model.speaker.speak(Strs.script(t), side: .hk, lang: me)
@@ -624,7 +624,7 @@ struct SettingsView: View {
                 }
                 Section {
                     TextField(L("例如：二手車買賣"), text: $custom)
-                } header: { Text(L("自己輸入主題")) } footer: { Text(L("主題揀「✏️ 自己輸入」先會用。")) }
+                } header: { Text(L("自訂主題")) } footer: { Text(L("主題揀「自訂主題」先會用。")) }
                 Section {
                     TextEditor(text: $note).frame(minHeight: 90).focused($noteFocused)
                 } header: { Text(L("補充資料（可以唔填）")) } footer: { Text(L("品牌、產品名、店名、人名等，每次翻譯都會參考。")) }

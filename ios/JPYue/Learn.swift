@@ -254,7 +254,7 @@ struct LearnView: View {
                 ToolbarItem(placement: .topBarLeading) { Button(L("‹ 主頁")) { stopAll(); onBack() } }
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 3) {
-                        Text(L("🎌 學日文")).font(.headline)
+                        Text(L("學日文")).font(.headline)
                         PageDots(page: 3)
                     }
                 }
@@ -344,7 +344,7 @@ struct LearnView: View {
             }
             if lm.busy { ProgressView().tint(.white).padding(.vertical, 4) }
             if !lm.hints.isEmpty {
-                Text(L("💡 你可以咁答")).font(.headline).padding(.top, 4)
+                Text(L("參考答法")).font(.headline).padding(.top, 4)
                 ForEach(Array(lm.hints.enumerated()), id: \.offset) { i, h in
                     lineCard(h, key: "h\(i)", practiceIt: true)
                 }
@@ -386,7 +386,7 @@ struct LearnView: View {
 
     private func feedbackCard(_ f: LearnFeedback) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(f.ok ? L("✅ 啱晒！") : L("✏️ 應該咁講")).font(.subheadline.weight(.semibold))
+            Text(f.ok ? L("正確") : L("建議講法")).font(.subheadline.weight(.semibold))
                 .foregroundStyle(f.ok ? Color.green : Theme.warn)
             if !f.ok, !f.fixed.isEmpty {
                 RubyText(text: f.fixed, rb: f.fixedRb, size: 19, color: .white)
@@ -394,8 +394,8 @@ struct LearnView: View {
             if !f.yue.isEmpty { Text(Strs.script(f.yue)).font(.subheadline).foregroundStyle(Theme.muted) }
             if !f.ok, !f.fixed.isEmpty {
                 Flow(spacing: 6) {
-                    small(L("▶️ 聽")) { model.speaker.speak(f.fixed, side: .jp, lang: .ja) }
-                    small(L("🐢 慢讀")) { slow(f.fixed) }
+                    small(L("播放"), icon: "play.fill") { model.speaker.speak(f.fixed, side: .jp, lang: .ja) }
+                    small(L("慢速播放"), icon: "tortoise") { slow(f.fixed) }
                 }
             }
         }
@@ -413,29 +413,28 @@ struct LearnView: View {
                     Text(Strs.script(l.yue)).font(.subheadline).foregroundStyle(Theme.muted)
                 } else {
                     Button { revealed.insert(key) } label: {
-                        Text(L("👁 睇中文")).font(.footnote).foregroundStyle(Theme.muted)
+                        Label(L("顯示中文"), systemImage: "eye").font(.footnote).foregroundStyle(Theme.muted)
                             .padding(.vertical, 2)
                     }
                 }
             }
             Flow(spacing: 6) {
-                small(L("▶️ 聽")) { model.speaker.speak(l.ja, side: .jp, lang: .ja) }
-                small(L("🐢 慢讀")) { slow(l.ja) }
+                small(L("播放"), icon: "play.fill") { model.speaker.speak(l.ja, side: .jp, lang: .ja) }
+                small(L("慢速播放"), icon: "tortoise") { slow(l.ja) }
                 if practiceIt {
-                    small(mic.on == key ? L("■ 講完撳我") : L("🎤 跟住講"), on: mic.on == key) {
-                        practice[key] = L("聽緊…（用日文講）")
-                        mic.toggle(key, locale: "ja-JP", raw: true, model: model) { said in
-                            guard !said.isEmpty else { practice[key] = L("聽唔到，再試一次。"); return }
-                            let p = Int((Prep.similarity(said: said, ja: l.ja, readings: l.readings) * 100).rounded())
-                            let verdict = p >= 85 ? L("👍 好準！") : p >= 60 ? L("🙂 唔錯，差少少。") : L("💪 未夠準，聽多次再試。")
-                            practice[key] = L("\(verdict)（\(p)%）聽到：\(said)")
+                    small(Shadow.button(mic.on == key), icon: Shadow.icon(mic.on == key), on: mic.on == key) {
+                        practice[key] = nil
+                        mic.toggle(key, locale: "ja-JP", raw: true, shadow: true, model: model) { said in
+                            practice[key] = Shadow.result(said: said, ja: l.ja, readings: l.readings)
                         }
                     }
                     small(L("用呢句答")) { Task { await lm.answer(l.ja, typed: true, model: model) } }
                 }
             }
-            if mic.on == key, !mic.live.isEmpty {
-                Text(L("聽到：\(mic.live)")).font(.footnote).foregroundStyle(.yellow)
+            if mic.on == key {
+                Text(mic.live.isEmpty ? Shadow.listening : L("聽到：\(mic.live)")).font(.footnote).foregroundStyle(.yellow)
+            } else if !mic.err.isEmpty, mic.errTag == key, practice[key] == nil {
+                Text(mic.err).font(.footnote).foregroundStyle(Theme.warn)
             } else if let p = practice[key] {
                 Text(p).font(.footnote).foregroundStyle(.white)
             }
@@ -481,7 +480,7 @@ struct LearnView: View {
             if !lm.topic.isEmpty, !typing {
                 HStack(spacing: 8) {
                     Button { Task { await lm.hint() } } label: {
-                        Text(L("💡 提示")).font(.body.weight(.semibold))
+                        Label(L("提示"), systemImage: "lightbulb").font(.body.weight(.semibold))
                             .padding(.horizontal, 16).frame(height: 50)
                             .background(Theme.card, in: Capsule())
                             .foregroundStyle(.white)
@@ -489,12 +488,12 @@ struct LearnView: View {
                     .disabled(lm.busy)
                     Button {
                         model.speaker.stop()
-                        mic.toggle("answer", locale: "ja-JP", raw: true, model: model) { said in
+                        mic.toggle("answer", locale: "ja-JP", raw: true, shadow: true, model: model) { said in
                             if said.isEmpty { lm.msg = L("聽唔到，再試一次（用日文講）。") }
                             else { Task { await lm.answer(said, typed: false, model: model) } }
                         }
                     } label: {
-                        Label(mic.on == "answer" ? L("講完撳我") : L("用日文答"), systemImage: mic.on == "answer" ? "stop.fill" : "mic.fill")
+                        Label(mic.on == "answer" ? L("講完") : L("用日文答"), systemImage: mic.on == "answer" ? "stop.fill" : "mic.fill")
                             .font(.body.weight(.semibold))
                             .frame(maxWidth: .infinity).frame(height: 50)
                             .background(mic.on == "answer" ? Color.yellow.opacity(0.9) : accent, in: Capsule())
@@ -512,12 +511,7 @@ struct LearnView: View {
         model.speaker.speak(ja, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6)
     }
 
-    private func small(_ t: String, on: Bool = false, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(t).font(.footnote).padding(.horizontal, 10).frame(height: 34)
-                .background(on ? Color.yellow.opacity(0.85) : Color.white.opacity(0.08), in: Capsule())
-                .overlay(Capsule().stroke(Color.white.opacity(0.25)))
-                .foregroundStyle(on ? .black : .white)
-        }
+    private func small(_ t: String, icon: String? = nil, on: Bool = false, _ action: @escaping () -> Void) -> some View {
+        CourseChip(t: t, icon: icon, on: on, action: action)
     }
 }

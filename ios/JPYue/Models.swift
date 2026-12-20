@@ -98,14 +98,14 @@ struct Convo: Codable, Identifiable, Equatable {
 enum Topics {
     static var list: [(id: String, label: String)] { [
         ("general", L("主題：一般")),
-        ("shopping", L("🛍 購物／代購")),
-        ("food", L("🍜 餐廳／食物")),
-        ("business", L("💼 商務／供應商")),
-        ("travel", L("🚃 交通／酒店")),
-        ("car", L("🚗 買車／汽車")),
-        ("medical", L("🏥 醫療／藥房")),
-        ("casual", L("💬 朋友傾偈")),
-        ("custom", L("✏️ 自己輸入（喺設定寫）")),
+        ("shopping", L("購物／代購")),
+        ("food", L("餐廳／食物")),
+        ("business", L("商務／供應商")),
+        ("travel", L("交通／酒店")),
+        ("car", L("買車／汽車")),
+        ("medical", L("醫療／藥房")),
+        ("casual", L("朋友傾偈")),
+        ("custom", L("自訂主題（喺設定填寫）")),
     ] }
     static let text: [String: String] = [
         "shopping": "Shopping and proxy buying (代購) in Japan: products, brands, sizes, colours, stock, prices, tax-free, discounts, payment, shipping and receipts. Use the usual shop terms on both sides (e.g. 在庫, 免税, 取り置き, 送料; 有冇貨, 退稅, 留貨, 運費).",

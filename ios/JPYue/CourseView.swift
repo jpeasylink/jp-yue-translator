@@ -19,7 +19,7 @@ struct CourseView: View {
                     levelHeader
                     ForEach(Syllabus.lessons[shown] ?? []) { l in lessonRow(l) }
                     NavigationLink(value: CourseRoute.about) {
-                        Text(L("ℹ️ 關於呢個課程／資料來源")).font(.footnote).foregroundStyle(Theme.muted)
+                        Label(L("關於呢個課程／資料來源"), systemImage: "info.circle").font(.footnote).foregroundStyle(Theme.muted)
                     }
                     .padding(.top, 6)
                 }
@@ -31,7 +31,7 @@ struct CourseView: View {
                 ToolbarItem(placement: .topBarLeading) { Button(L("‹ 主頁")) { model.speaker.stop(); onBack() } }
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 3) {
-                        Text(L("📚 日文課程")).font(.headline)
+                        Text(L("日文課程")).font(.headline)
                         PageDots(page: 4)
                     }
                 }
@@ -67,7 +67,7 @@ struct CourseView: View {
                 NavigationLink(value: CourseRoute.lesson(l.id)) {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(cm.progress.last == nil ? L("▶️ 開始學") : L("▶️ 繼續上次")).font(.headline)
+                            Text(cm.progress.last == nil ? L("開始學習") : L("繼續上次進度")).font(.headline)
                             Text(L("\(l.level) 第\(l.n)課　\(l.title)")).font(.subheadline).foregroundStyle(.white.opacity(0.85))
                         }
                         Spacer()
@@ -80,10 +80,10 @@ struct CourseView: View {
             }
             NavigationLink(value: CourseRoute.review) {
                 HStack {
-                    Text(L("🔁 溫習")).font(.headline)
+                    Text(L("溫習")).font(.headline)
                     Spacer()
                     let n = cm.dueCards.count
-                    Text(cm.cards.isEmpty ? L("學完一課就有得溫") : n == 0 ? L("今日溫晒 👍（共 \(cm.cards.count) 張卡）") : L("今日要溫 \(n) 張"))
+                    Text(cm.cards.isEmpty ? L("學完一課就有得溫") : n == 0 ? L("今日已完成溫習（共 \(cm.cards.count) 張卡）") : L("今日要溫 \(n) 張"))
                         .font(.subheadline).foregroundStyle(n > 0 ? Theme.warn : Theme.muted)
                     Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
                 }
@@ -125,11 +125,11 @@ struct CourseView: View {
                         .padding(.horizontal, 12).frame(height: 32)
                         .background(Theme.card, in: Capsule())
                 } else {
-                    Text(L("✅ 由呢級開始")).font(.footnote).foregroundStyle(Theme.muted)
+                    Text(L("由呢級開始")).font(.footnote).foregroundStyle(Theme.muted)
                 }
                 Spacer()
                 NavigationLink(value: CourseRoute.test(shown)) {
-                    Text(L("📝 \(shown) 等級測驗")).font(.footnote.weight(.semibold))
+                    Text(L("\(shown) 等級測驗")).font(.footnote.weight(.semibold))
                         .padding(.horizontal, 12).frame(height: 32)
                         .background(Theme.card, in: Capsule())
                 }
@@ -180,21 +180,20 @@ struct JaCard: View {
             RubyText(text: p.text, rb: p.pairs, size: size, color: .white)
             if !yue.isEmpty { Text(yue).font(.subheadline).foregroundStyle(Theme.muted) }
             Flow(spacing: 6) {
-                CourseChip(t: L("▶️ 聽")) { model.speaker.speak(p.text, side: .jp, lang: .ja) }
-                CourseChip(t: L("🐢 慢讀")) { model.speaker.speak(p.text, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
+                CourseChip(t: L("播放"), icon: "play.fill") { model.speaker.speak(p.text, side: .jp, lang: .ja) }
+                CourseChip(t: L("慢速播放"), icon: "tortoise") { model.speaker.speak(p.text, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
                 if shadow {
-                    CourseChip(t: mic.on == "s" ? L("■ 講完撳我") : L("🎤 跟住講"), on: mic.on == "s") {
-                        said = L("聽緊…（用日文講）")
-                        mic.toggle("s", locale: "ja-JP", raw: true, model: model) { s in
-                            guard !s.isEmpty else { said = L("聽唔到，再試一次。"); return }
-                            let pc = Int((Prep.similarity(said: s, ja: p.text, readings: p.pairs) * 100).rounded())
-                            said = (pc >= 85 ? L("👍 好準！") : pc >= 60 ? L("🙂 唔錯，差少少。") : L("💪 未夠準，聽多次再試。")) + L("（\(pc)%）聽到：\(s)")
+                    CourseChip(t: Shadow.button(mic.on == "s"), icon: Shadow.icon(mic.on == "s"), on: mic.on == "s") {
+                        said = ""
+                        mic.toggle("s", locale: "ja-JP", raw: true, shadow: true, model: model) { s in
+                            said = Shadow.result(said: s, ja: p.text, readings: p.pairs)
                         }
                     }
                 }
             }
-            if mic.on == "s", !mic.live.isEmpty { Text(mic.live).font(.footnote).foregroundStyle(.yellow) }
+            if mic.on == "s" { Text(mic.live.isEmpty ? Shadow.listening : L("聽到：\(mic.live)")).font(.footnote).foregroundStyle(.yellow) }
             else if !said.isEmpty { Text(said).font(.footnote).foregroundStyle(Theme.warn) }
+            else if !mic.err.isEmpty { Text(mic.err).font(.footnote).foregroundStyle(Theme.warn) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onDisappear { mic.stop(model) }
@@ -203,11 +202,16 @@ struct JaCard: View {
 
 struct CourseChip: View {
     let t: String
+    var icon: String? = nil
     var on = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(t).font(.footnote).padding(.horizontal, 10).frame(height: 32)
+            HStack(spacing: 4) {
+                if let icon { Image(systemName: icon).font(.caption) }
+                Text(t)
+            }
+            .font(.footnote).padding(.horizontal, 10).frame(height: 32)
                 .background(on ? Color.yellow.opacity(0.85) : Color.white.opacity(0.08), in: Capsule())
                 .overlay(Capsule().stroke(Color.white.opacity(0.25)))
                 .foregroundStyle(on ? .black : .white)
@@ -293,12 +297,12 @@ struct LessonView: View {
 
     private func vocab(_ c: LessonContent) -> some View {
         LazyVStack(alignment: .leading, spacing: 10) {
-            Text(L("\(c.vocab.count) 個生字。撳 ▶️ 聽讀音，🎤 跟住講練發音。")).font(.footnote).foregroundStyle(Theme.muted)
+            Text(L("\(c.vocab.count) 個生字。撳「播放生字」聽讀音，撳「跟讀練習」練發音。")).font(.footnote).foregroundStyle(Theme.muted)
             ForEach(c.vocab) { w in wordCard(w) }
             if !c.extra.isEmpty {
                 Button { withAnimation { showExtra.toggle() } } label: {
                     HStack {
-                        Text(L("📖 延伸生字（\(c.extra.count) 個）")).font(.headline)
+                        Text(L("延伸生字（\(c.extra.count) 個）")).font(.headline)
                         Spacer()
                         Image(systemName: showExtra ? "chevron.up" : "chevron.down")
                     }
@@ -329,7 +333,7 @@ struct LessonView: View {
                 Text(w.yue).font(.body.weight(.semibold))
                 if !w.pos.isEmpty { Text(w.pos).font(.caption).foregroundStyle(Theme.muted) }
                 Spacer()
-                CourseChip(t: L("▶️ 個字")) { model.speaker.speak(p.text, side: .jp, lang: .ja) }
+                CourseChip(t: L("播放生字"), icon: "play.fill") { model.speaker.speak(p.text, side: .jp, lang: .ja) }
             }
             Divider().overlay(Color.white.opacity(0.1))
             if !w.ex.ja.isEmpty { JaCard(ja: w.ex.ja, yue: w.ex.yue, size: 17) }
@@ -348,7 +352,7 @@ struct LessonView: View {
                     if !g.form.isEmpty { MixedText(s: L("接續：\(g.form)"), size: 15, color: .white) }
                     if !g.yue.isEmpty { Text(g.yue).font(.subheadline).foregroundStyle(Theme.muted) }
                     if !g.mistake.isEmpty {
-                        MixedText(s: L("⚠️ 常見錯誤：\(g.mistake)"), size: 13, color: UIColor(Theme.warn))
+                        MixedText(s: L("常見錯誤：\(g.mistake)"), size: 13, color: UIColor(Theme.warn))
                     }
                     ForEach(Array(g.ex.enumerated()), id: \.offset) { _, e in
                         JaCard(ja: e.ja, yue: e.yue, size: 18).padding(.top, 4)
@@ -363,7 +367,7 @@ struct LessonView: View {
     private func examples(_ c: LessonContent) -> some View {
         let all = c.grammar.flatMap { g in g.ex.map { (g.p, $0) } } + c.vocab.compactMap { w in w.ex.ja.isEmpty ? nil : (w.id, w.ex) }
         return LazyVStack(alignment: .leading, spacing: 10) {
-            Text(L("全課 \(all.count) 句例句：聽、慢讀、跟住講。")).font(.footnote).foregroundStyle(Theme.muted)
+            Text(L("全課 \(all.count) 句例句，每句都可以播放、慢速播放同跟讀練習。")).font(.footnote).foregroundStyle(Theme.muted)
             ForEach(Array(all.enumerated()), id: \.offset) { _, x in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(x.0).font(.caption).foregroundStyle(Theme.faint)
@@ -409,7 +413,7 @@ struct QuizView<Next: View>: View {
             } else if finished {
                 let s = Int((Double(right) / Double(items.count) * 100).rounded())
                 Text(L("完成！答啱 \(right)／\(items.count)（\(s)%）")).font(.title3.weight(.bold))
-                Text(s >= 70 ? L("👍 好好，可以去下一課。") : L("💪 溫多次文法同生字再試，會更穩陣。")).foregroundStyle(Theme.muted)
+                Text(s >= 70 ? L("成績理想，可以進入下一課。") : L("建議溫習文法同生字之後再試。")).foregroundStyle(Theme.muted)
                 next()
             } else {
                 let q = items[i]
@@ -450,7 +454,7 @@ struct QuizView<Next: View>: View {
                     // a listening question shows what was said once it is answered (build 38)
                     if q.kind == "listen", let a = q.audio {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(L("🔊 原句")).font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
+                            Text(L("原句")).font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
                             JaCard(ja: a, yue: q.audioYue ?? "", size: 19, shadow: true)
                         }
                         .padding(12)
@@ -464,7 +468,7 @@ struct QuizView<Next: View>: View {
                         .padding(12)
                         .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
                     }
-                    MixedText(s: (pk == q.answer ? L("✅ 啱！") : L("❌ 唔啱。")) + q.why, size: 15, color: pk == q.answer ? .systemGreen : UIColor(Theme.warn))
+                    MixedText(s: (pk == q.answer ? L("正確。") : L("錯誤。")) + q.why, size: 15, color: pk == q.answer ? .systemGreen : UIColor(Theme.warn))
                     Button(i + 1 < items.count ? L("下一題 ›") : L("睇結果")) {
                         if i + 1 < items.count { i += 1; picked = nil; autoplay() } else {
                             finished = true
@@ -518,7 +522,7 @@ struct ReviewView: View {
                         if show {
                             Text(cm.back(c)).font(.title3.weight(.semibold))
                             if !c.extra.isEmpty { JaCard(ja: c.extra, size: 17) }
-                            if c.id.hasPrefix("w:") { CourseChip(t: L("▶️ 聽個字")) { model.speaker.speak(p.text, side: .jp, lang: .ja) } }
+                            if c.id.hasPrefix("w:") { CourseChip(t: L("播放生字"), icon: "play.fill") { model.speaker.speak(p.text, side: .jp, lang: .ja) } }
                         }
                     }
                     .padding(16)
@@ -526,9 +530,9 @@ struct ReviewView: View {
                     .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
                     if show {
                         HStack(spacing: 8) {
-                            gradeButton(L("😵 唔記得"), 0, .red, c)
-                            gradeButton(L("🤔 勉強"), 3, .orange, c)
-                            gradeButton(L("😎 好易"), 5, .green, c)
+                            gradeButton(L("唔記得"), 0, .red, c)
+                            gradeButton(L("勉強記得"), 3, .orange, c)
+                            gradeButton(L("容易"), 5, .green, c)
                         }
                     } else {
                         Button { show = true } label: {
@@ -537,7 +541,7 @@ struct ReviewView: View {
                         }
                     }
                 } else {
-                    Text(cm.cards.isEmpty ? L("未有卡。做完一課嘅練習，嗰課嘅生字同文法就會加入溫習。") : L("今日溫晒 👍 聽日再嚟。"))
+                    Text(cm.cards.isEmpty ? L("未有卡。做完一課嘅練習，嗰課嘅生字同文法就會加入溫習。") : L("今日已完成溫習，聽日再嚟。"))
                         .foregroundStyle(Theme.muted)
                     if let n = cm.cards.map(\.due).min(), !cm.cards.isEmpty {
                         Text(L("下一張：\(n.formatted(date: .abbreviated, time: .shortened))")).font(.footnote).foregroundStyle(Theme.faint)
@@ -547,7 +551,7 @@ struct ReviewView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(L("🔁 溫習"))
+        .navigationTitle(L("溫習"))
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -665,7 +669,7 @@ struct PracticeView<Next: View>: View {
         if let s = session {
             QuizView(items: s, passage: passage, onAnswer: { q, ok in cm.record(scope, q, right: ok) }, onDone: onDone) {
                 HStack(spacing: 10) {
-                    chip(L("🎲 再嚟 \(min(size, bank.count)) 題")) { start(random()) }
+                    chip(L("再做 \(min(size, bank.count)) 題")) { start(random()) }
                     chip(L("揀其他")) { session = nil }
                 }
                 next()
@@ -675,10 +679,10 @@ struct PracticeView<Next: View>: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(L("題庫有 \(bank.count) 題。每次隨機抽，次序同答案位置都會打亂；答錯過嘅會多啲出。"))
                     .font(.footnote).foregroundStyle(Theme.muted)
-                big(L("🎲 隨機 \(min(size, bank.count)) 題"), Theme.accent(.jp)) { start(random()) }
-                big(L("📋 全部做晒（\(bank.count) 題）"), Theme.card) { start(allInOrder()) }
+                big(L("隨機 \(min(size, bank.count)) 題"), Theme.accent(.jp)) { start(random()) }
+                big(L("全部題目（\(bank.count) 題）"), Theme.card) { start(allInOrder()) }
                 let w = wrong
-                if !w.isEmpty { big(L("❌ 只做答錯過嘅（\(w.count) 題）"), Theme.card) { start(w.shuffled()) } }
+                if !w.isEmpty { big(L("只做答錯過嘅題目（\(w.count) 題）"), Theme.card) { start(w.shuffled()) } }
             }
         }
     }

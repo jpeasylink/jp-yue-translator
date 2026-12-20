@@ -130,7 +130,7 @@ enum Prep {
     // how close what was said is to the target: compare without punctuation, and also against the kana reading
     static func norm(_ s: String) -> [Character] {
         let h = s.precomposedStringWithCompatibilityMapping.applyingTransform(.hiraganaToKatakana, reverse: true) ?? s
-        let drop = Set(" 　、。，,.！!？?「」『』（）()・…ー〜~\n")
+        let drop = Set(" 　、。，,.！!？?「」『』（）()・…ー〜~—―－-\n")
         return h.filter { !drop.contains($0) }.map { $0 }
     }
 
@@ -194,23 +194,58 @@ extension AppModel {
 final class PrepMic: ObservableObject {
     @Published var on: String?          // which button is recording
     @Published var live = ""
+    /// why the mic could not start (no permission, mic busy); cleared on the next try
+    @Published var err = ""
+    var errTag: String?
     private var pause: Task<Void, Never>?
     private var finish: ((String) -> Void)?
     private var asked = false
 
-    func toggle(_ tag: String, locale: String, raw: Bool = false, model: AppModel, done: @escaping (String) -> Void) {
+    /// shadow: 跟讀練習 (build 51) — listen to the whole sentence: Apple closing its recognition task at a pause no
+    /// longer ends it (continuous), and it ends on ~1.3 s of quiet in the mic sound after speech started, at 10 s, or
+    /// when 「講完」 is tapped. Before, it ended on the recognizer's first final result or on 1.8 s without new text,
+    /// which cut 「それは何ですか」 off after 「それ」.
+    func toggle(_ tag: String, locale: String, raw: Bool = false, shadow: Bool = false, model: AppModel, done: @escaping (String) -> Void) {
         if on != nil { stop(model); return }
+        #if DEBUG
+        // simulator test without a mic: launch with SHADOW_STUB="それ" (what it "hears")
+        if shadow, let st = ProcessInfo.processInfo.environment["SHADOW_STUB"] {
+            finish = done; live = ""; err = ""; on = tag
+            pause = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 1_500_000_000); self?.live = st
+                try? await Task.sleep(nanoseconds: 1_500_000_000); guard !Task.isCancelled else { return }
+                self?.stop(model)
+            }
+            return
+        }
+        #endif
         Task {
             if !asked {
-                if let err = await SpeechInput.askPermission() { live = err; return }
+                if let e = await SpeechInput.askPermission() { live = e; errTag = tag; err = e; return }
                 asked = true
             }
             model.stopMic()
+            model.speaker.stop()
             live = ""
+            err = ""
             finish = done
+            let begun = Date()
+            let a = Activity()
+            if shadow {
+                model.speech.onLevel = { p in
+                    // the first few readings are the room; speech is clearly louder than that
+                    if a.samples < 4 { a.floor = max(a.floor, p); a.samples += 1; return }
+                    if p > max(0.06, a.floor * 2.5) { a.lastSound = Date(); a.spoke = true }
+                }
+            }
             do {
-                try model.speech.start(locale: locale, raw: raw, onText: { [weak self] t in
+                try model.speech.start(locale: locale, raw: raw, continuous: shadow, onText: { [weak self] t in
                     guard let self, self.on == tag else { return }
+                    if shadow {
+                        if t != self.live { a.lastSound = Date(); a.spoke = true }
+                        self.live = t
+                        return
+                    }
                     self.live = t
                     self.pause?.cancel()
                     self.pause = Task { [weak self] in
@@ -223,15 +258,42 @@ final class PrepMic: ObservableObject {
                     self.stop(model)
                 })
                 on = tag
+                if shadow {
+                    pause = Task { [weak self] in
+                        while !Task.isCancelled {
+                            try? await Task.sleep(nanoseconds: 100_000_000)
+                            guard let self, self.on == tag else { return }
+                            let now = Date()
+                            let heard = !self.live.isEmpty
+                            if now.timeIntervalSince(begun) > 10
+                                || (a.spoke && heard && now.timeIntervalSince(a.lastSound) > 1.3)
+                                || (!heard && now.timeIntervalSince(begun) > 6 && now.timeIntervalSince(a.lastSound) > 1.3) {
+                                self.stop(model)
+                                return
+                            }
+                        }
+                    }
+                }
             } catch {
+                model.speech.onLevel = nil
                 live = L("開唔到咪：\(error.localizedDescription)")
+                errTag = tag; err = live
             }
         }
+    }
+
+    /// when the mic last heard speech
+    private final class Activity {
+        var lastSound = Date()
+        var spoke = false
+        var floor: Float = 0
+        var samples = 0
     }
 
     func stop(_ model: AppModel) {
         guard on != nil else { return }
         pause?.cancel()
+        model.speech.onLevel = nil
         let t = model.speech.stop()
         on = nil
         let f = finish
@@ -295,9 +357,9 @@ struct PrepView: View {
 
                         if let c = cur { result(c).id("result") }
 
-                        Text(L("⭐ 已儲存（冇網都睇得）")).font(.headline).padding(.top, 8)
+                        Text(L("已儲存（離線都睇得）")).font(.headline).padding(.top, 8)
                         if saved.isEmpty {
-                            Text(L("未有。準備好之後撳「☆ 儲存」。")).font(.footnote).foregroundStyle(Theme.muted)
+                            Text(L("未有。準備好之後撳「儲存」。")).font(.footnote).foregroundStyle(Theme.muted)
                         }
                         ForEach(saved) { it in
                             HStack {
@@ -346,14 +408,14 @@ struct PrepView: View {
                 .onChange(of: cur?.id) { _, _ in withAnimation { proxy.scrollTo("result", anchor: .top) } }
             }
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle(L("📝 會話準備"))
+            .navigationTitle(L("會話準備"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button(L("‹ 主頁")) { close() } }
                 ToolbarItem(placement: .topBarTrailing) { Button(L("字幕 ›")) { mic.stop(model); onNext() } }
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 3) {
-                        Text(L("📝 會話準備")).font(.headline)
+                        Text(L("會話準備")).font(.headline)
                         PageDots(page: 1)
                     }
                 }
@@ -408,18 +470,20 @@ struct PrepView: View {
             HStack {
                 Text("「\(c.q)」— \(c.topic)").font(.footnote).foregroundStyle(Theme.muted)
                 Spacer()
-                Button(isSaved ? L("⭐ 已儲存") : L("☆ 儲存")) {
+                Button {
                     guard !isSaved else { return }
                     saved.insert(c, at: 0); Prep.store(saved)
+                } label: {
+                    Label(isSaved ? L("已儲存") : L("儲存"), systemImage: isSaved ? "bookmark.fill" : "bookmark")
                 }
                 .buttonStyle(.bordered)
             }
-            Text(L("🗣 你可以咁問")).font(.headline)
+            Text(L("建議問法")).font(.headline)
             ForEach(Array(c.data.ask.enumerated()), id: \.offset) { i, a in
                 card(a, key: "a\(i)", tag: a.style.map(Lv), practice: true)
             }
             if let rs = c.data.replies, !rs.isEmpty {
-                Text(L("👂 對方可能咁答")).font(.headline).padding(.top, 6)
+                Text(L("對方可能嘅回答")).font(.headline).padding(.top, 6)
                 ForEach(Array(rs.enumerated()), id: \.offset) { i, r in
                     VStack(alignment: .leading, spacing: 6) {
                         card(r.line, key: "r\(i)", tag: nil, practice: false, plain: true)
@@ -437,7 +501,7 @@ struct PrepView: View {
                 }
             }
             if let vs = c.data.vocab, !vs.isEmpty {
-                Text(L("📚 重要生字")).font(.headline).padding(.top, 6)
+                Text(L("重要生字")).font(.headline).padding(.top, 6)
                 ForEach(Array(vs.enumerated()), id: \.offset) { i, v in
                     card(v.line, key: "v\(i)", tag: nil, practice: false, use: false)
                 }
@@ -455,23 +519,22 @@ struct PrepView: View {
             if !l.yue.isEmpty { Text(Strs.script(l.yue)).font(.subheadline).foregroundStyle(Theme.muted) }
             // wraps onto a second line instead of scrolling sideways, so a swipe always turns the page
             Flow(spacing: 6) {
-                    small(L("▶️ 聽")) { model.speaker.speak(l.ja, side: .jp, lang: .ja) }
-                    small(L("🐢 慢讀")) { model.speaker.speak(l.ja, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
+                    small(L("播放"), icon: "play.fill") { model.speaker.speak(l.ja, side: .jp, lang: .ja) }
+                    small(L("慢速播放"), icon: "tortoise") { model.speaker.speak(l.ja, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
                     if practice {
-                        small(mic.on == key ? L("■ 講完撳我") : L("🎤 跟住講"), on: mic.on == key) {
-                            feedback[key] = L("聽緊…（用日文講）")
-                            mic.toggle(key, locale: "ja-JP", model: model) { said in
-                                guard !said.isEmpty else { feedback[key] = L("聽唔到，再試一次。"); return }
-                                let p = Int((Prep.similarity(said: said, ja: l.ja, readings: l.readings) * 100).rounded())
-                                let verdict = p >= 85 ? L("👍 好準！") : p >= 60 ? L("🙂 唔錯，差少少，聽多次再試。") : L("💪 未夠準，撳「🐢 慢讀」聽多次再試。")
-                                feedback[key] = L("\(verdict)（\(p)%）聽到：\(said)")
+                        small(Shadow.button(mic.on == key), icon: Shadow.icon(mic.on == key), on: mic.on == key) {
+                            feedback[key] = nil
+                            mic.toggle(key, locale: "ja-JP", raw: true, shadow: true, model: model) { said in
+                                feedback[key] = Shadow.result(said: said, ja: l.ja, readings: l.readings)
                             }
                         }
                     }
                     if use { small(L("拎去用")) { model.usePrepared(l); close() } }
             }
-            if mic.on == key, !mic.live.isEmpty {
-                Text(L("聽到：\(mic.live)")).font(.footnote).foregroundStyle(.yellow)
+            if mic.on == key {
+                Text(mic.live.isEmpty ? Shadow.listening : L("聽到：\(mic.live)")).font(.footnote).foregroundStyle(.yellow)
+            } else if !mic.err.isEmpty, mic.errTag == key, feedback[key] == nil {
+                Text(mic.err).font(.footnote).foregroundStyle(Theme.warn)
             } else if let f = feedback[key] {
                 Text(f).font(.footnote).foregroundStyle(.white)
             }
@@ -481,13 +544,8 @@ struct PrepView: View {
         .background(plain ? Color.clear : Theme.card, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func small(_ t: String, on: Bool = false, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(t).font(.footnote).padding(.horizontal, 10).frame(height: 34)
-                .background(on ? Color.yellow.opacity(0.85) : Color.white.opacity(0.08), in: Capsule())
-                .overlay(Capsule().stroke(Color.white.opacity(0.25)))
-                .foregroundStyle(on ? .black : .white)
-        }
+    private func small(_ t: String, icon: String? = nil, on: Bool = false, _ action: @escaping () -> Void) -> some View {
+        CourseChip(t: t, icon: icon, on: on, action: action)
     }
 }
 

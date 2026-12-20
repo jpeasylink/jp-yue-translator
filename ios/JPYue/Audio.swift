@@ -26,6 +26,16 @@ final class Recorder {
     func close() { lock.lock(); file = nil; lock.unlock() }
 }
 
+/// the recognition requests the mic tap feeds; replaced from the main thread while the tap runs on the audio thread
+final class ReqBox {
+    private let lock = NSLock()
+    private var r: [SFSpeechAudioBufferRecognitionRequest] = []
+    var all: [SFSpeechAudioBufferRecognitionRequest] {
+        get { lock.lock(); defer { lock.unlock() }; return r }
+        set { lock.lock(); r = newValue; lock.unlock() }
+    }
+}
+
 /// Apple's speech recognizer fed from the mic: the same engine as keyboard dictation.
 final class SpeechInput {
     private let engine = AVAudioEngine()
@@ -49,15 +59,17 @@ final class SpeechInput {
         return nil
     }
 
-    func start(locale: String, raw: Bool = false, recordTo: URL? = nil, onText: @escaping (String) -> Void, onEnd: @escaping (String?) -> Void) throws {
-        try start(locales: [locale], raw: raw, recordTo: recordTo, onText: { onText($0[locale] ?? "") }, onEnd: onEnd)
+    func start(locale: String, raw: Bool = false, continuous: Bool = false, recordTo: URL? = nil, onText: @escaping (String) -> Void, onEnd: @escaping (String?) -> Void) throws {
+        try start(locales: [locale], raw: raw, continuous: continuous, recordTo: recordTo, onText: { onText($0[locale] ?? "") }, onEnd: onEnd)
     }
 
     /// The same mic sound goes to one recognizer per locale (auto language mode uses Japanese and Cantonese together).
     /// onText: the text heard so far, by locale; onEnd: every recognizer stopped by itself (error message or nil)
     /// subtitles: keep other apps' sound playing (a podcast), and recognize on the device when it can (no one-minute limit)
     /// raw: as close as possible to what was actually said, for 學日文 (no punctuation added, no tidying up)
-    func start(locales: [String], subtitles: Bool = false, raw: Bool = false, recordTo: URL? = nil, onText: @escaping ([String: String]) -> Void, onEnd: @escaping (String?) -> Void) throws {
+    /// continuous (build 51, 跟讀練習): Apple's recognizer may close its task at the first short pause (after 「それ」 in
+    /// 「それは何ですか」); keep what it heard and carry on with a new task on the same mic sound until stop() is called
+    func start(locales: [String], subtitles: Bool = false, raw: Bool = false, continuous: Bool = false, recordTo: URL? = nil, onText: @escaping ([String: String]) -> Void, onEnd: @escaping (String?) -> Void) throws {
         stop()
         gen += 1
         let myGen = gen
@@ -74,7 +86,7 @@ final class SpeechInput {
         }
         if subtitles { try AudioRoute.configureForListening() } else { try AudioRoute.configure() }
 
-        let reqs = recs.map { (_, rec) -> SFSpeechAudioBufferRecognitionRequest in
+        let makeReq = { () -> SFSpeechAudioBufferRecognitionRequest in
             let r = SFSpeechAudioBufferRecognitionRequest()
             r.shouldReportPartialResults = true
             r.addsPunctuation = !raw
@@ -86,7 +98,9 @@ final class SpeechInput {
             }
             return r
         }
-        requests = reqs
+        let box = ReqBox()
+        box.all = recs.map { _ in makeReq() }
+        requests = box.all
 
         let fmt = engine.inputNode.outputFormat(forBus: 0)
         guard fmt.sampleRate > 0, fmt.channelCount > 0 else {
@@ -99,7 +113,7 @@ final class SpeechInput {
         let level = onLevel
         var n = 0
         node.installTap(onBus: 0, bufferSize: 1024, format: fmt) { buf, _ in
-            reqs.forEach { $0.append(buf) }
+            box.all.forEach { $0.append(buf) }
             rec.write(buf)
             n += 1
             if let level, n % 4 == 0, let ch = buf.floatChannelData?[0] {
@@ -113,15 +127,29 @@ final class SpeechInput {
 
         var ended = 0
         var lastErr: String?
-        for (k, (l, rec)) in recs.enumerated() {
-            let t = rec.recognitionTask(with: reqs[k]) { [weak self] result, error in
+        var kept: [String: String] = [:]     // continuous: text of the tasks that already closed
+        var restarts = 0
+        func run(_ k: Int) {
+            let (l, rec) = recs[k]
+            let t = rec.recognitionTask(with: box.all[k]) { [weak self] result, error in
                 DispatchQueue.main.async {
                     guard let self, self.gen == myGen else { return }
                     if let r = result {
-                        self.texts[l] = r.bestTranscription.formattedString
+                        self.texts[l] = SpeechInput.join(kept[l] ?? "", r.bestTranscription.formattedString, locale: l)
                         onText(self.texts)
                     }
                     if error != nil || (result?.isFinal ?? false) {
+                        let quiet = (error as NSError?).map { [1110, 216, 301].contains($0.code) } ?? true
+                        if continuous, quiet, restarts < 30, self.engine.isRunning {
+                            restarts += 1
+                            kept[l] = self.texts[l] ?? ""
+                            var all = box.all
+                            all[k] = makeReq()
+                            box.all = all
+                            self.requests = all
+                            run(k)
+                            return
+                        }
                         if let e = error as NSError?, ![1110, 216, 301].contains(e.code) { lastErr = "\(e.localizedDescription)（\(e.code)）" }
                         ended += 1
                         if ended == recs.count {
@@ -133,6 +161,14 @@ final class SpeechInput {
             }
             tasks.append(t)
         }
+        for k in recs.indices { run(k) }
+    }
+
+    /// two pieces of recognized speech: no space between them in Japanese and Chinese
+    static func join(_ a: String, _ b: String, locale: String) -> String {
+        if a.isEmpty { return b }
+        if b.isEmpty { return a }
+        return locale.hasPrefix("ja") || locale.hasPrefix("zh") || locale.hasPrefix("yue") ? a + b : a + " " + b
     }
 
     /// Stops listening and returns what was heard (the first locale's text).
