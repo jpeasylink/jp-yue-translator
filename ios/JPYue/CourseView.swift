@@ -115,7 +115,7 @@ struct CourseView: View {
         ForEach(Syllabus.packs, id: \.self) { pk in
             Button { level = pk } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "briefcase").frame(width: 22)
+                    Image(systemName: Syllabus.packIcon[pk] ?? "book").frame(width: 22)
                     Text(Syllabus.name(pk)).font(.subheadline.weight(.bold))
                     Spacer()
                     ProgressView(value: cm.levelDone(pk)).tint(.green).frame(width: 60)

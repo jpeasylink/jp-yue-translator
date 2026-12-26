@@ -19,8 +19,9 @@ struct CourseLesson: Identifiable, Hashable {
 enum Syllabus {
     static let levels = ["N5", "N4", "N3", "N2", "N1"]
     /// 進階專題 (build 53+): topic packs after N1, written into the app; no level test
-    static let packs = ["P1"]
-    static var packName: [String: String] { ["P1": L("商務日文與敬語")] }
+    static let packs = ["P1", "P2"]
+    static var packName: [String: String] { ["P1": L("商務日文與敬語"), "P2": L("醫療・睇醫生")] }
+    static let packIcon: [String: String] = ["P1": "briefcase", "P2": "cross.case"]
     static func isPack(_ lv: String) -> Bool { lv.hasPrefix("P") }
     /// N5 … N1, or the pack's name
     static func name(_ lv: String) -> String { packName[lv] ?? lv }
@@ -30,6 +31,7 @@ enum Syllabus {
         "N3": L("中級：日常同新聞常用表達、推測、限定"),
         "N2": L("中高級：商務同文章常用文法"),
         "N1": L("高級：書面語、正式場合、評論文章"),
+        "P2": L("喺日本睇醫生：預約、講症狀、檢查、藥房、睇牙、急症同住院，小朋友同婦科。"),
         "P1": L("同日本公司、供應商打交道：電話、電郵、報價、請求、道歉、開會，同埋尊敬語、謙讓語點樣用啱。"),
     ] }
 
@@ -124,6 +126,16 @@ enum Syllabus {
             "報價同講價|報價、折扣、付款條件、交貨期|〜でしたら（条件の提示）;〜で検討いたします;〜いただけると助かります;〜は難しいかと存じます",
             "道歉同處理投訴|出錯、延誤、退換貨、賠償|申し訳ございません（程度の違い）;ご迷惑をおかけし〜;今後このようなことがないよう;〜につきましては",
             "開會同約時間|會議、意見、確認、約時間|〜と存じます;〜ではないでしょうか;ご都合はいかがでしょうか;〜ということでよろしいでしょうか",
+        ],
+        "P2": [
+            "預約同登記|打電話預約、初診、保險證、問診票、揀科|用件の切り出し（〜たいのですが）;持ち物・手続きの確認;診療科の選び方",
+            "講症狀|痛、發燒、咳、頭暈、肚痛等身體唔舒服|痛みの表し方（ズキズキ・チクチク等）;〜気味・〜っぽい（症状）;経過の伝え方（いつから・どのくらい）",
+            "身體部位同受傷|身體部位、跌傷、扭傷、燒傷、割傷|けがの言い方（ぶつける・ひねる等）;〜てしまって（けがの経緯）;〜と痛い・〜ときに痛い",
+            "睇醫生同檢查|診症、驗血、照X光、病名、診斷|医師の指示（〜てください・〜ないでください）;診断の言い方（〜でしょう・〜かもしれません）;〜の疑いがあります",
+            "藥房同食藥|處方、藥房、食藥方法、副作用、敏感|服用の指示（食後・〜時間おき）;〜ようにしてください（生活の注意）;アレルギー・持病の伝え方",
+            "睇牙同睇眼|牙痛、補牙、洗牙、近視、隱形眼鏡、眼藥水|〜がしみる・〜がうずく;〜が欠けた・〜が取れた;〜が合わない（眼鏡・薬）",
+            "急症同住院|119、救護車、急症室、住院、做手術、探病|緊急時の伝え方（119番通報）;助けを求める言い方;入院・手術の説明を聞く",
+            "小朋友、婦科同身體檢查|兒科、打針、懷孕、產檢、健康檢查|子どもの症状の伝え方;予約・健診の申し込み;確認したいことの聞き方（〜かどうか・〜でしょうか）",
         ],
     ]
 
@@ -411,7 +423,7 @@ final class CourseModel: ObservableObject {
     /// the lessons and tests written into the app (build 36): shown at once, offline, and always ahead of
     /// anything the AI wrote earlier for the same lesson
     /// levels whose bundled files are finished and checked (files of a level still being written are left alone)
-    static let released: Set<String> = ["N5", "N4", "N3", "N2", "N1", "P1"]
+    static let released: Set<String> = ["N5", "N4", "N3", "N2", "N1", "P1", "P2"]
 
     static func bundled<T: Decodable>(_ name: String, _ t: T.Type) -> T? {
         guard released.contains(where: { name.contains("-\($0)") }), let u = Bundle.main.url(forResource: name, withExtension: "json"),

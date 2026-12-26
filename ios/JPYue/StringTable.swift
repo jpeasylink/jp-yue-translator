@@ -314,6 +314,8 @@ enum StringTable {
         "程度": ("程度", "Level"),
         "進階專題": ("進階專題", "Topic packs"),
         "商務日文與敬語": ("商務日文與敬語", "Business Japanese and keigo"),
+        "醫療・睇醫生": ("醫療・看醫生", "Seeing a doctor"),
+        "喺日本睇醫生：預約、講症狀、檢查、藥房、睇牙、急症同住院，小朋友同婦科。": ("在日本看醫生：預約、描述症狀、檢查、藥局、看牙、急診與住院，以及兒科與婦科。", "Seeing a doctor in Japan: appointments, describing symptoms, tests, the pharmacy, dentist and eye doctor, emergencies and hospital stays, children's and women's health."),
         "同日本公司、供應商打交道：電話、電郵、報價、請求、道歉、開會，同埋尊敬語、謙讓語點樣用啱。": ("與日本公司、供應商往來：電話、電郵、報價、請求、道歉、開會，以及尊敬語、謙讓語的正確用法。", "Working with Japanese companies and suppliers: phone calls, email, quotes, requests, apologies, meetings, and using honorific and humble keigo correctly."),
         "進階": ("進階", "Adv."),
         "程度：%@　題目：%@": ("程度：%@　題目：%@", "Level: %@   Topic: %@"),
