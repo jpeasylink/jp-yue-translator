@@ -319,6 +319,8 @@ enum StringTable {
         "買車・揸車": ("買車・開車", "Buying and driving a car"),
         "餐飲・酒店": ("餐飲・飯店", "Restaurants and hotels"),
         "日本旅遊": ("日本旅遊", "Travelling in Japan"),
+        "代購・購物": ("代購・購物", "Shopping and proxy buying"),
+        "喺日本買嘢同做代購：店舖、退稅、網購同二手平台、限定品抽籤、寄貨、同供應商傾生意、退換貨、客服查詢。": ("在日本購物與代購：實體店、退稅、網購與二手平台、限定商品抽籤、寄貨、與供應商談生意、退換貨、客服諮詢。", "Shopping and proxy buying in Japan: in stores, tax-free, online and second-hand apps, limited items and lotteries, shipping, dealing with suppliers, returns and exchanges, customer service."),
         "喺日本旅行：機場入境、火車新幹線、巴士的士、問路、景點門票、神社寺廟、天氣同季節活動、旅途問題。": ("在日本旅行：機場入境、火車與新幹線、公車與計程車、問路、景點門票、神社寺廟、天氣與季節活動、旅途問題。", "Travelling in Japan: airport and immigration, trains and shinkansen, buses and taxis, directions, sights and tickets, shrines and temples, weather and seasonal events, travel problems."),
         "喺日本食飯同住酒店：訂枱、點菜、過敏、居酒屋、埋單、訂房、酒店服務、旅館同溫泉。": ("在日本用餐與住宿：訂位、點餐、過敏、居酒屋、結帳、訂房、飯店服務、旅館與溫泉。", "Eating out and staying in Japan: booking, ordering, allergies, izakaya, paying, hotel booking, hotel service, ryokan and hot springs."),
         "喺日本買車同揸車：揀車、講價、手續、保險、驗車、入油、泊車、交通規則、意外同租車。": ("在日本買車與開車：選車、議價、手續、保險、驗車、加油、停車、交通規則、事故與租車。", "Buying and driving a car in Japan: choosing, negotiating, paperwork, insurance, inspections, fuel, parking, traffic rules, accidents and car rental."),

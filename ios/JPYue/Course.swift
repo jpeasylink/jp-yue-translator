@@ -19,9 +19,9 @@ struct CourseLesson: Identifiable, Hashable {
 enum Syllabus {
     static let levels = ["N5", "N4", "N3", "N2", "N1"]
     /// 進階專題 (build 53+): topic packs after N1, written into the app; no level test
-    static let packs = ["P1", "P2", "P3", "P4", "P5", "P6"]
-    static var packName: [String: String] { ["P1": L("商務日文與敬語"), "P2": L("醫療・睇醫生"), "P3": L("租屋・生活手續"), "P4": L("買車・揸車"), "P5": L("餐飲・酒店"), "P6": L("日本旅遊")] }
-    static let packIcon: [String: String] = ["P1": "briefcase", "P2": "cross.case", "P3": "house", "P4": "car", "P5": "fork.knife", "P6": "airplane"]
+    static let packs = ["P1", "P2", "P3", "P4", "P5", "P6", "P7"]
+    static var packName: [String: String] { ["P1": L("商務日文與敬語"), "P2": L("醫療・睇醫生"), "P3": L("租屋・生活手續"), "P4": L("買車・揸車"), "P5": L("餐飲・酒店"), "P6": L("日本旅遊"), "P7": L("代購・購物")] }
+    static let packIcon: [String: String] = ["P1": "briefcase", "P2": "cross.case", "P3": "house", "P4": "car", "P5": "fork.knife", "P6": "airplane", "P7": "bag"]
     static func isPack(_ lv: String) -> Bool { lv.hasPrefix("P") }
     /// N5 … N1, or the pack's name
     static func name(_ lv: String) -> String { packName[lv] ?? lv }
@@ -31,6 +31,7 @@ enum Syllabus {
         "N3": L("中級：日常同新聞常用表達、推測、限定"),
         "N2": L("中高級：商務同文章常用文法"),
         "N1": L("高級：書面語、正式場合、評論文章"),
+        "P7": L("喺日本買嘢同做代購：店舖、退稅、網購同二手平台、限定品抽籤、寄貨、同供應商傾生意、退換貨、客服查詢。"),
         "P6": L("喺日本旅行：機場入境、火車新幹線、巴士的士、問路、景點門票、神社寺廟、天氣同季節活動、旅途問題。"),
         "P5": L("喺日本食飯同住酒店：訂枱、點菜、過敏、居酒屋、埋單、訂房、酒店服務、旅館同溫泉。"),
         "P4": L("喺日本買車同揸車：揀車、講價、手續、保險、驗車、入油、泊車、交通規則、意外同租車。"),
@@ -180,6 +181,16 @@ enum Syllabus {
             "神社同寺廟|參拜、鳥居、御守、御朱印、抽籤、香錢|参拝の作法を聞く（〜はどうすればいいですか）;お守り・御朱印を頂く（〜をお願いします）;お寺・神社の言葉（〜てはいけない場所）",
             "天氣同季節活動|天氣預報、颱風、賞花、紅葉、祭典、煙花|天気予報を聞き取る（〜でしょう・〜おそれ）;季節の行事を話す（〜の時期・見頃）;予定変更（〜のため中止・延期）",
             "旅途中出問題|失物、延誤、停駛、錯過車、退款、證明書|遺失物の届け出（〜をなくしてしまいました）;運休・遅延への対応（振替・払い戻し）;証明書をお願いする（〜をいただけますか）",
+        ],
+        "P7": [
+            "喺店舖買嘢|尺碼、試身、顏色、存貨、調貨、包裝|サイズ・色の在庫を聞く（〜はありますか）;試着・試用のお願い（〜てみてもいいですか）;取り寄せ・取り置きを頼む",
+            "付款同退稅|免稅、護照、消耗品、一般物品、付款方式、收據|免税手続きの流れ（〜を見せてください）;支払い方法を聞く・伝える（〜は使えますか）;領収書・明細のお願い（宛名・但し書き）",
+            "網購同二手平台|上架、購入、交易、評價、講價、取消|フリマアプリでの取引メッセージ;値下げ・購入前の質問（〜は可能でしょうか）;取引後の連絡（発送しました・受け取りました）",
+            "限定品同抽籤|抽籤販賣、整理券、限購、發售日、轉賣、補貨|抽選・発売の情報を確認する;購入制限の言い方（お一人様〜点まで）;再入荷・入荷予定を聞く",
+            "寄貨同運送|速遞、運單、到付、改派、海外寄送、報關|発送の手続き（〜で送りたいんですが）;再配達・日時指定の依頼;海外発送・内容品の申告",
+            "同供應商傾生意|批發、入貨、最低訂購量、報價、交期、樣辦|取引条件を聞く（卸価格・最低ロット）;見積もり・納期の交渉（〜までに可能でしょうか）;新規取引のお願い（お取引させていただけないでしょうか）",
+            "退貨換貨同欠品|退貨、換貨、初期不良、瑕疵、缺貨、取消訂單|返品・交換の申し出（〜が届いたのですが）;不良・破損の伝え方（〜に傷がありました）;欠品・キャンセルへの対応",
+            "客服查詢|訂單編號、查詢、庫存確認、發票、會員、積分|問い合わせの切り出し（〜についてお伺いしたいのですが）;注文内容の確認と変更;ポイント・会員サービスを聞く",
         ],
     ]
 
@@ -467,7 +478,7 @@ final class CourseModel: ObservableObject {
     /// the lessons and tests written into the app (build 36): shown at once, offline, and always ahead of
     /// anything the AI wrote earlier for the same lesson
     /// levels whose bundled files are finished and checked (files of a level still being written are left alone)
-    static let released: Set<String> = ["N5", "N4", "N3", "N2", "N1", "P1", "P2", "P3", "P4", "P5", "P6"]
+    static let released: Set<String> = ["N5", "N4", "N3", "N2", "N1", "P1", "P2", "P3", "P4", "P5", "P6", "P7"]
 
     static func bundled<T: Decodable>(_ name: String, _ t: T.Type) -> T? {
         guard released.contains(where: { name.contains("-\($0)") }), let u = Bundle.main.url(forResource: name, withExtension: "json"),
