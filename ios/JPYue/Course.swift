@@ -19,9 +19,9 @@ struct CourseLesson: Identifiable, Hashable {
 enum Syllabus {
     static let levels = ["N5", "N4", "N3", "N2", "N1"]
     /// 進階專題 (build 53+): topic packs after N1, written into the app; no level test
-    static let packs = ["P1", "P2", "P3", "P4"]
-    static var packName: [String: String] { ["P1": L("商務日文與敬語"), "P2": L("醫療・睇醫生"), "P3": L("租屋・生活手續"), "P4": L("買車・揸車")] }
-    static let packIcon: [String: String] = ["P1": "briefcase", "P2": "cross.case", "P3": "house", "P4": "car"]
+    static let packs = ["P1", "P2", "P3", "P4", "P5"]
+    static var packName: [String: String] { ["P1": L("商務日文與敬語"), "P2": L("醫療・睇醫生"), "P3": L("租屋・生活手續"), "P4": L("買車・揸車"), "P5": L("餐飲・酒店")] }
+    static let packIcon: [String: String] = ["P1": "briefcase", "P2": "cross.case", "P3": "house", "P4": "car", "P5": "fork.knife"]
     static func isPack(_ lv: String) -> Bool { lv.hasPrefix("P") }
     /// N5 … N1, or the pack's name
     static func name(_ lv: String) -> String { packName[lv] ?? lv }
@@ -31,6 +31,7 @@ enum Syllabus {
         "N3": L("中級：日常同新聞常用表達、推測、限定"),
         "N2": L("中高級：商務同文章常用文法"),
         "N1": L("高級：書面語、正式場合、評論文章"),
+        "P5": L("喺日本食飯同住酒店：訂枱、點菜、過敏、居酒屋、埋單、訂房、酒店服務、旅館同溫泉。"),
         "P4": L("喺日本買車同揸車：揀車、講價、手續、保險、驗車、入油、泊車、交通規則、意外同租車。"),
         "P3": L("喺日本生活：搵屋、簽約、搬屋、區役所、銀行、手機、倒垃圾、屋企維修同退租。"),
         "P2": L("喺日本睇醫生：預約、講症狀、檢查、藥房、睇牙、急症同住院，小朋友同婦科。"),
@@ -158,6 +159,16 @@ enum Syllabus {
             "揸車同交通規則|路牌、車速限制、罰款、扣分、駕駛執照|標識の読み方（止まれ・徐行等）;違反・反則の言い方;免許の手続き（国際免許・外免切替）",
             "意外同故障|撞車、報警、保險公司、拖車、道路救援|事故直後の伝え方;警察・保険会社への連絡;ロードサービスを呼ぶ",
             "賣車同租車|收車估價、名義變更、租車、還車|買取査定の依頼;レンタカーの予約と返却;オプションと追加料金の確認",
+        ],
+        "P5": [
+            "訂枱同入座|訂位、人數、時間、包廂、吸煙、等位|予約の電話（〜名で〜時から）;空席・待ち時間の確認;席の希望を伝える（〜席がいい）",
+            "睇餐牌同點菜|套餐、單點、推介、份量、加購、飲品|おすすめを聞く（何がおすすめですか）;注文の言い方（〜を〜つ・〜で）;量と辛さの調整（少なめ・控えめ）",
+            "飲食限制同過敏|過敏原、素食、清真、走某樣、成分|アレルギーを伝える（〜が食べられません）;〜抜き・〜なしでお願いします;原材料を確認する（〜は入っていますか）",
+            "居酒屋同飲酒|飲放題、先付、乾杯、清酒、燒酎、最後點餐|居酒屋の決まり文句（とりあえず・お通し）;飲み放題・ラストオーダーの確認;お酒の選び方（辛口・甘口・ロック）",
+            "埋單同投訴|分單、找數、服務費、上錯菜、等太耐|会計の言い方（別々・まとめて）;問題をやわらかく伝える（〜ようなんですが）;お店からのお詫びへの返事",
+            "訂酒店同Check-in|房型、早餐、入住、證件、按金、行李寄存|予約内容の確認（〜で予約している〜です）;チェックイン・チェックアウトの手続き;荷物の預け・受け取り",
+            "酒店服務同問題|房間設備、加床、毛巾、冷氣、嘈、轉房|備品・サービスのお願い（〜をもう一つ）;不具合の伝え方（〜がつかない・〜が出ない）;部屋の変更をお願いする",
+            "旅館同溫泉|和室、浴衣、會席料理、大浴場、紋身、門禁|旅館の過ごし方（夕食・布団・門限）;温泉のマナー（〜てはいけない・〜ご遠慮ください）;仲居さんとの会話（お世話になります）",
         ],
     ]
 
@@ -445,7 +456,7 @@ final class CourseModel: ObservableObject {
     /// the lessons and tests written into the app (build 36): shown at once, offline, and always ahead of
     /// anything the AI wrote earlier for the same lesson
     /// levels whose bundled files are finished and checked (files of a level still being written are left alone)
-    static let released: Set<String> = ["N5", "N4", "N3", "N2", "N1", "P1", "P2", "P3", "P4"]
+    static let released: Set<String> = ["N5", "N4", "N3", "N2", "N1", "P1", "P2", "P3", "P4", "P5"]
 
     static func bundled<T: Decodable>(_ name: String, _ t: T.Type) -> T? {
         guard released.contains(where: { name.contains("-\($0)") }), let u = Bundle.main.url(forResource: name, withExtension: "json"),

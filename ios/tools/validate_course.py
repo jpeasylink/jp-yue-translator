@@ -204,7 +204,8 @@ def extra_check(levels):
                     if report and p2 != p and a1 and a2 and (a1 <= a2 or a2 <= a1) and {p, p2} not in DIFFERENT:
                         err(where, f"extra word {p} is {p2} in another spelling (taught in {w2})")
             if p in seen:
-                if report: err(where, f"extra word {p} already taught in {seen[p]}")
+                # a pack may repeat an N-level word (warning where the pack word is checked)
+                if report: (warn if seen[p].startswith("P") else err)(where, f"extra word {p} already taught in {seen[p]}")
             else: seen[p] = where + " (延伸)"
             for k in keys(ww): seen.setdefault("~" + k, []).append((where + " (延伸)", p))
         if not report: continue
