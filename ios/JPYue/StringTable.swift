@@ -318,6 +318,8 @@ enum StringTable {
         "租屋・生活手續": ("租屋・生活手續", "Renting and settling in"),
         "買車・揸車": ("買車・開車", "Buying and driving a car"),
         "餐飲・酒店": ("餐飲・飯店", "Restaurants and hotels"),
+        "日本旅遊": ("日本旅遊", "Travelling in Japan"),
+        "喺日本旅行：機場入境、火車新幹線、巴士的士、問路、景點門票、神社寺廟、天氣同季節活動、旅途問題。": ("在日本旅行：機場入境、火車與新幹線、公車與計程車、問路、景點門票、神社寺廟、天氣與季節活動、旅途問題。", "Travelling in Japan: airport and immigration, trains and shinkansen, buses and taxis, directions, sights and tickets, shrines and temples, weather and seasonal events, travel problems."),
         "喺日本食飯同住酒店：訂枱、點菜、過敏、居酒屋、埋單、訂房、酒店服務、旅館同溫泉。": ("在日本用餐與住宿：訂位、點餐、過敏、居酒屋、結帳、訂房、飯店服務、旅館與溫泉。", "Eating out and staying in Japan: booking, ordering, allergies, izakaya, paying, hotel booking, hotel service, ryokan and hot springs."),
         "喺日本買車同揸車：揀車、講價、手續、保險、驗車、入油、泊車、交通規則、意外同租車。": ("在日本買車與開車：選車、議價、手續、保險、驗車、加油、停車、交通規則、事故與租車。", "Buying and driving a car in Japan: choosing, negotiating, paperwork, insurance, inspections, fuel, parking, traffic rules, accidents and car rental."),
         "喺日本生活：搵屋、簽約、搬屋、區役所、銀行、手機、倒垃圾、屋企維修同退租。": ("在日本生活：找房子、簽約、搬家、區公所、銀行、手機、倒垃圾、居家維修與退租。", "Living in Japan: finding a flat, signing the lease, moving in, the ward office, bank, phone, rubbish, repairs and moving out."),

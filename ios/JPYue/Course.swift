@@ -19,9 +19,9 @@ struct CourseLesson: Identifiable, Hashable {
 enum Syllabus {
     static let levels = ["N5", "N4", "N3", "N2", "N1"]
     /// 進階專題 (build 53+): topic packs after N1, written into the app; no level test
-    static let packs = ["P1", "P2", "P3", "P4", "P5"]
-    static var packName: [String: String] { ["P1": L("商務日文與敬語"), "P2": L("醫療・睇醫生"), "P3": L("租屋・生活手續"), "P4": L("買車・揸車"), "P5": L("餐飲・酒店")] }
-    static let packIcon: [String: String] = ["P1": "briefcase", "P2": "cross.case", "P3": "house", "P4": "car", "P5": "fork.knife"]
+    static let packs = ["P1", "P2", "P3", "P4", "P5", "P6"]
+    static var packName: [String: String] { ["P1": L("商務日文與敬語"), "P2": L("醫療・睇醫生"), "P3": L("租屋・生活手續"), "P4": L("買車・揸車"), "P5": L("餐飲・酒店"), "P6": L("日本旅遊")] }
+    static let packIcon: [String: String] = ["P1": "briefcase", "P2": "cross.case", "P3": "house", "P4": "car", "P5": "fork.knife", "P6": "airplane"]
     static func isPack(_ lv: String) -> Bool { lv.hasPrefix("P") }
     /// N5 … N1, or the pack's name
     static func name(_ lv: String) -> String { packName[lv] ?? lv }
@@ -31,6 +31,7 @@ enum Syllabus {
         "N3": L("中級：日常同新聞常用表達、推測、限定"),
         "N2": L("中高級：商務同文章常用文法"),
         "N1": L("高級：書面語、正式場合、評論文章"),
+        "P6": L("喺日本旅行：機場入境、火車新幹線、巴士的士、問路、景點門票、神社寺廟、天氣同季節活動、旅途問題。"),
         "P5": L("喺日本食飯同住酒店：訂枱、點菜、過敏、居酒屋、埋單、訂房、酒店服務、旅館同溫泉。"),
         "P4": L("喺日本買車同揸車：揀車、講價、手續、保險、驗車、入油、泊車、交通規則、意外同租車。"),
         "P3": L("喺日本生活：搵屋、簽約、搬屋、區役所、銀行、手機、倒垃圾、屋企維修同退租。"),
@@ -169,6 +170,16 @@ enum Syllabus {
             "訂酒店同Check-in|房型、早餐、入住、證件、按金、行李寄存|予約内容の確認（〜で予約している〜です）;チェックイン・チェックアウトの手続き;荷物の預け・受け取り",
             "酒店服務同問題|房間設備、加床、毛巾、冷氣、嘈、轉房|備品・サービスのお願い（〜をもう一つ）;不具合の伝え方（〜がつかない・〜が出ない）;部屋の変更をお願いする",
             "旅館同溫泉|和室、浴衣、會席料理、大浴場、紋身、門禁|旅館の過ごし方（夕食・布団・門限）;温泉のマナー（〜てはいけない・〜ご遠慮ください）;仲居さんとの会話（お世話になります）",
+        ],
+        "P6": [
+            "機場同入境|入境審查、海關、轉機、行李轉盤、免稅、手提行李|入国審査での受け答え（〜の目的で〜日間）;税関・申告の言い方（〜は持っていますか）;乗り継ぎ・搭乗の案内を聞き取る",
+            "坐火車同新幹線|指定席、自由席、換乘、月台、IC卡、轉車|切符の買い方（〜まで〜枚）;乗り換えを聞く（〜へはどう行けば）;車内・駅のアナウンスを聞き取る",
+            "巴士同的士|巴士站、整理券、按鈴、的士站、目的地、車資|バスの乗り方（〜で降ります）;タクシーで行き先を伝える（〜までお願いします）;料金・時間を確認する（〜くらいかかりますか）",
+            "問路同旅遊資訊|觀光案內所、地圖、出口、步行、路線、優惠券|道の尋ね方（〜はどちらですか）;道案内を理解する（〜を右に曲がって）;おすすめ・情報を聞く（〜はありますか）",
+            "景點同門票|入場券、預約制、營業時間、休館日、導賞、排隊|入場・チケットの確認（〜は予約が必要ですか）;〜てもいいですか・〜はご遠慮ください（ルール）;待ち時間・混雑を聞く",
+            "神社同寺廟|參拜、鳥居、御守、御朱印、抽籤、香錢|参拝の作法を聞く（〜はどうすればいいですか）;お守り・御朱印を頂く（〜をお願いします）;お寺・神社の言葉（〜てはいけない場所）",
+            "天氣同季節活動|天氣預報、颱風、賞花、紅葉、祭典、煙花|天気予報を聞き取る（〜でしょう・〜おそれ）;季節の行事を話す（〜の時期・見頃）;予定変更（〜のため中止・延期）",
+            "旅途中出問題|失物、延誤、停駛、錯過車、退款、證明書|遺失物の届け出（〜をなくしてしまいました）;運休・遅延への対応（振替・払い戻し）;証明書をお願いする（〜をいただけますか）",
         ],
     ]
 
@@ -456,7 +467,7 @@ final class CourseModel: ObservableObject {
     /// the lessons and tests written into the app (build 36): shown at once, offline, and always ahead of
     /// anything the AI wrote earlier for the same lesson
     /// levels whose bundled files are finished and checked (files of a level still being written are left alone)
-    static let released: Set<String> = ["N5", "N4", "N3", "N2", "N1", "P1", "P2", "P3", "P4", "P5"]
+    static let released: Set<String> = ["N5", "N4", "N3", "N2", "N1", "P1", "P2", "P3", "P4", "P5", "P6"]
 
     static func bundled<T: Decodable>(_ name: String, _ t: T.Type) -> T? {
         guard released.contains(where: { name.contains("-\($0)") }), let u = Bundle.main.url(forResource: name, withExtension: "json"),
