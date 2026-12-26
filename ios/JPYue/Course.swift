@@ -19,9 +19,9 @@ struct CourseLesson: Identifiable, Hashable {
 enum Syllabus {
     static let levels = ["N5", "N4", "N3", "N2", "N1"]
     /// 進階專題 (build 53+): topic packs after N1, written into the app; no level test
-    static let packs = ["P1", "P2", "P3"]
-    static var packName: [String: String] { ["P1": L("商務日文與敬語"), "P2": L("醫療・睇醫生"), "P3": L("租屋・生活手續")] }
-    static let packIcon: [String: String] = ["P1": "briefcase", "P2": "cross.case", "P3": "house"]
+    static let packs = ["P1", "P2", "P3", "P4"]
+    static var packName: [String: String] { ["P1": L("商務日文與敬語"), "P2": L("醫療・睇醫生"), "P3": L("租屋・生活手續"), "P4": L("買車・揸車")] }
+    static let packIcon: [String: String] = ["P1": "briefcase", "P2": "cross.case", "P3": "house", "P4": "car"]
     static func isPack(_ lv: String) -> Bool { lv.hasPrefix("P") }
     /// N5 … N1, or the pack's name
     static func name(_ lv: String) -> String { packName[lv] ?? lv }
@@ -31,6 +31,7 @@ enum Syllabus {
         "N3": L("中級：日常同新聞常用表達、推測、限定"),
         "N2": L("中高級：商務同文章常用文法"),
         "N1": L("高級：書面語、正式場合、評論文章"),
+        "P4": L("喺日本買車同揸車：揀車、講價、手續、保險、驗車、入油、泊車、交通規則、意外同租車。"),
         "P3": L("喺日本生活：搵屋、簽約、搬屋、區役所、銀行、手機、倒垃圾、屋企維修同退租。"),
         "P2": L("喺日本睇醫生：預約、講症狀、檢查、藥房、睇牙、急症同住院，小朋友同婦科。"),
         "P1": L("同日本公司、供應商打交道：電話、電郵、報價、請求、道歉、開會，同埋尊敬語、謙讓語點樣用啱。"),
@@ -147,6 +148,16 @@ enum Syllabus {
             "倒垃圾同鄰居|垃圾分類、收集日、噪音、管理規則|ごみ出しのルール（〜の日に出す）;苦情をやわらかく伝える;〜ないようにお願いします",
             "屋企出問題|漏水、冇熱水、壞咗、維修、管理公司|故障の伝え方（〜が出ない・〜が壊れた）;修理の依頼と日程;費用負担の確認",
             "退租同搬走|退租通知、還原、退按金、轉地址|解約の申し出（〜付けで退去したい）;原状回復と敷金の話;転出・転居の届け出",
+        ],
+        "P4": [
+            "睇車同揀車|新車、二手車、車款、年份、里數、預算|予算と条件の伝え方（車選び）;〜より〜のほうが（比較して選ぶ）;在庫車・取り寄せの確認",
+            "試車同講價|試車、配備、報價單、下訂、交車日|試乗の申し込み;見積もりの内訳を確認する;値引きの交渉（〜くらいになりませんか）",
+            "手續同保險|車庫證明、登記、車牌、強制保險、自選保險|必要書類と手続きの流れ;補償内容を聞く（〜は補償されますか）;〜に加入する・〜を付ける（保険）",
+            "驗車同維修|車檢、定期檢查、輪胎、機油、修車廠|点検・整備の依頼;不具合の伝え方（〜から音がする）;費用と期間の確認（〜でどのくらい）",
+            "入油同泊車|油站、自助加油、停車場、咪錶、時租|セルフスタンドの言葉;駐車のルール（〜禁止・〜可）;料金の聞き方（〜分いくら）",
+            "揸車同交通規則|路牌、車速限制、罰款、扣分、駕駛執照|標識の読み方（止まれ・徐行等）;違反・反則の言い方;免許の手続き（国際免許・外免切替）",
+            "意外同故障|撞車、報警、保險公司、拖車、道路救援|事故直後の伝え方;警察・保険会社への連絡;ロードサービスを呼ぶ",
+            "賣車同租車|收車估價、名義變更、租車、還車|買取査定の依頼;レンタカーの予約と返却;オプションと追加料金の確認",
         ],
     ]
 
@@ -434,7 +445,7 @@ final class CourseModel: ObservableObject {
     /// the lessons and tests written into the app (build 36): shown at once, offline, and always ahead of
     /// anything the AI wrote earlier for the same lesson
     /// levels whose bundled files are finished and checked (files of a level still being written are left alone)
-    static let released: Set<String> = ["N5", "N4", "N3", "N2", "N1", "P1", "P2", "P3"]
+    static let released: Set<String> = ["N5", "N4", "N3", "N2", "N1", "P1", "P2", "P3", "P4"]
 
     static func bundled<T: Decodable>(_ name: String, _ t: T.Type) -> T? {
         guard released.contains(where: { name.contains("-\($0)") }), let u = Bundle.main.url(forResource: name, withExtension: "json"),

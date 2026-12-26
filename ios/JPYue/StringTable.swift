@@ -316,6 +316,8 @@ enum StringTable {
         "商務日文與敬語": ("商務日文與敬語", "Business Japanese and keigo"),
         "醫療・睇醫生": ("醫療・看醫生", "Seeing a doctor"),
         "租屋・生活手續": ("租屋・生活手續", "Renting and settling in"),
+        "買車・揸車": ("買車・開車", "Buying and driving a car"),
+        "喺日本買車同揸車：揀車、講價、手續、保險、驗車、入油、泊車、交通規則、意外同租車。": ("在日本買車與開車：選車、議價、手續、保險、驗車、加油、停車、交通規則、事故與租車。", "Buying and driving a car in Japan: choosing, negotiating, paperwork, insurance, inspections, fuel, parking, traffic rules, accidents and car rental."),
         "喺日本生活：搵屋、簽約、搬屋、區役所、銀行、手機、倒垃圾、屋企維修同退租。": ("在日本生活：找房子、簽約、搬家、區公所、銀行、手機、倒垃圾、居家維修與退租。", "Living in Japan: finding a flat, signing the lease, moving in, the ward office, bank, phone, rubbish, repairs and moving out."),
         "喺日本睇醫生：預約、講症狀、檢查、藥房、睇牙、急症同住院，小朋友同婦科。": ("在日本看醫生：預約、描述症狀、檢查、藥局、看牙、急診與住院，以及兒科與婦科。", "Seeing a doctor in Japan: appointments, describing symptoms, tests, the pharmacy, dentist and eye doctor, emergencies and hospital stays, children's and women's health."),
         "同日本公司、供應商打交道：電話、電郵、報價、請求、道歉、開會，同埋尊敬語、謙讓語點樣用啱。": ("與日本公司、供應商往來：電話、電郵、報價、請求、道歉、開會，以及尊敬語、謙讓語的正確用法。", "Working with Japanese companies and suppliers: phone calls, email, quotes, requests, apologies, meetings, and using honorific and humble keigo correctly."),
