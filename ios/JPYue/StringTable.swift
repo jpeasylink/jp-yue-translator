@@ -311,5 +311,15 @@ enum StringTable {
         "講完": ("說完", "Done"),
         "聽緊，講完成句會自動停": ("聆聽中，說完整句後會自動停止", "Listening. Stops by itself when you finish the sentence"),
         "試聽%@": ("試聽%@", "Play %@ sample"),
+        "程度": ("程度", "Level"),
+        "進階": ("進階", "Adv."),
+        "程度：%@　題目：%@": ("程度：%@　題目：%@", "Level: %@   Topic: %@"),
+        "揀程度同題目，AI 老師會用嗰個程度嘅日文同你傾偈。你用日文答，我會照錄你講咗乜，再話你知邊度啱、邊度錯。": ("選程度和題目，AI 老師會用那個程度的日文和你聊天。你用日文回答，我會照錄你說了什麼，再告訴你哪裡對、哪裡錯。", "Pick a level and a topic, and the AI teacher will chat with you in Japanese at that level. Answer in Japanese; I'll show what you said and tell you what was right and what was wrong."),
+        "入門：好短嘅句、基本生字，講得慢": ("入門：很短的句子、基本單字，說得慢", "Beginner: very short sentences, basic words, spoken slowly"),
+        "初級：日常會話，簡單文法，講得慢少少": ("初級：日常會話、簡單文法，說得稍慢", "Elementary: everyday conversation, simple grammar, spoken a little slowly"),
+        "中級：自然日常會話，正常語速": ("中級：自然的日常會話，正常語速", "Intermediate: natural everyday conversation at normal speed"),
+        "中高級：較長嘅句、新聞同工作話題": ("中高級：較長的句子、新聞和工作話題", "Upper intermediate: longer sentences, news and work topics"),
+        "高級：複雜文法、抽象話題，改錯更嚴格": ("高級：複雜文法、抽象話題，改錯更嚴格", "Advanced (N1): complex grammar, abstract topics, stricter corrections"),
+        "進階：好似日本人咁講，包括敬語同口語": ("進階：像日本人一樣說話，包括敬語和口語", "Beyond N1: talk like a native speaker, with keigo and casual speech"),
     ]
 }

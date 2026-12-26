@@ -1,7 +1,7 @@
 import SwiftUI
 
-// MARK: 🎌 學日文 — chat with an AI tutor in Japanese on any topic; what the mic heard is shown as it was,
-// and every answer gets a check: what was wrong, the right way to say it (build 29)
+// MARK: 學日文 — chat with an AI tutor in Japanese on any topic; what the mic heard is shown as it was,
+// and every answer gets a check: what was wrong, the right way to say it (build 29); 程度 picker (build 52)
 
 struct LearnFeedback: Equatable {
     var ok = false
@@ -21,6 +21,53 @@ struct LearnTurn: Identifiable, Equatable {
     var feedback: LearnFeedback? = nil
 }
 
+// MARK: 程度 (build 52): how hard the tutor talks, N5 to N1 or 進階
+
+enum LearnLevel: String, CaseIterable, Identifiable {
+    case n5 = "N5", n4 = "N4", n3 = "N3", n2 = "N2", n1 = "N1", adv = "adv"
+    var id: String { rawValue }
+    var name: String { self == .adv ? L("進階") : rawValue }
+    /// one line under the picker
+    var detail: String {
+        switch self {
+        case .n5: L("入門：好短嘅句、基本生字，講得慢")
+        case .n4: L("初級：日常會話，簡單文法，講得慢少少")
+        case .n3: L("中級：自然日常會話，正常語速")
+        case .n2: L("中高級：較長嘅句、新聞同工作話題")
+        case .n1: L("高級：複雜文法、抽象話題，改錯更嚴格")
+        case .adv: L("進階：好似日本人咁講，包括敬語同口語")
+        }
+    }
+    /// what the tutor is told
+    var prompt: String {
+        switch self {
+        case .n5: "Level JLPT N5 (beginner). Use only N5 vocabulary and grammar, very short sentences (one short sentence, at most 10 words), polite です/ます form, and a very easy yes/no or one-word question. Be gentle: only point out mistakes that change the meaning; praise effort."
+        case .n4: "Level JLPT N4 (elementary). Use N5-N4 vocabulary and grammar (て-form, ～たい, ～たことがある, simple reasons with から), at most two short sentences, polite form, and an easy question. Correct clear grammar mistakes, kindly."
+        case .n3: "Level JLPT N3 (intermediate). Use everyday natural Japanese up to N3 (～ようにする, ～そうだ, ～ば, passive), two sentences, polite form with some natural set phrases. Correct grammar, particles and word choice."
+        case .n2: "Level JLPT N2 (upper intermediate). Use natural Japanese up to N2, including topics like work, news and opinions, two or three sentences, and ask for reasons or opinions. Correct grammar, particles, word choice and unnatural phrasing."
+        case .n1: "Level JLPT N1 (advanced). Use rich natural Japanese up to N1 (formal written expressions, nuanced grammar), two or three sentences, abstract or detailed questions. Be strict: correct every grammar, particle, word-choice and register mistake, and point out what a native speaker would say instead."
+        case .adv: "Level beyond N1 (near-native). Talk exactly like a Japanese adult would at natural speed: switch between proper keigo (尊敬語・謙讓語・丁寧語) in business or service situations and natural casual speech (contractions like ちゃう, じゃん, ってか, っす) with friends, as the topic fits. Use idioms and natural fillers. Be strict: correct grammar, register (keigo level), naturalness and nuance, and suggest how a native speaker would phrase it."
+        }
+    }
+    /// read a little slower for beginners
+    var rateFactor: Float { self == .n5 ? 0.8 : self == .n4 ? 0.9 : 1 }
+
+    static let key = "learnLevel"
+    /// the chosen level; until one is chosen, the level of the course lesson being learnt (else N5)
+    static var current: LearnLevel {
+        get {
+            if let s = UserDefaults.standard.string(forKey: key), let l = LearnLevel(rawValue: s) { return l }
+            if let p = CourseStore.read("progress.json", CourseProgress.self) {
+                // the level of the last lesson opened, else the level the course was started at
+                let lv = p.last.map { String($0.prefix(2)) } ?? p.start
+                if let l = LearnLevel(rawValue: lv) { return l }
+            }
+            return .n5
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
+    }
+}
+
 enum Learn {
     static var picks: [String] { [L("自我介紹"), L("喺餐廳叫嘢食"), L("買衫"), L("問路"), L("酒店 check-in"), L("天氣"), L("興趣"), L("工作"), L("日本旅行")] }
 
@@ -30,8 +77,9 @@ enum Learn {
     }
 
     static var intro: String { """
-    You are a friendly Japanese conversation partner for a \(Me.lang.english) speaker who is learning Japanese (beginner to intermediate).
-    Speak simple, natural spoken Japanese (polite です/ます form), at most two short sentences per turn, and always end with an easy question so the conversation keeps going. Stay on the topic.
+    You are a friendly Japanese conversation partner for a \(Me.lang.english) speaker who is learning Japanese.
+    \(LearnLevel.current.prompt)
+    Always end your turn with a question so the conversation keeps going. Stay on the topic.
     All "yue" fields are for the learner and must be in \(Me.lang.writing).
     """ }
 
@@ -80,7 +128,7 @@ enum Learn {
         <conversation>
         \(history(turns))
         </conversation>
-        Suggest 3 different short, natural replies the learner could say next, from simple to a bit more detailed.
+        Suggest 3 different natural replies the learner could say next, from simple to a bit more detailed, all within the level above.
         In every "ja" field, \(Furigana.inlineRule)
         Reply with ONLY a JSON object: {"hints": [{"ja": "...", "yue": "\(Me.lang.english) meaning"}]}
         """
@@ -174,7 +222,7 @@ final class LearnModel: ObservableObject {
         guard let l = Learn.line(any) else { throw ClaudeError.http(L("AI 冇回覆，再試一次")) }
         let rb = await Furigana.complete([(l.ja, l.rb)])[0]
         turns.append(LearnTurn(tutor: true, ja: l.ja, rb: rb, yue: l.yue))
-        model.speaker.speak(l.ja, side: .jp, lang: .ja)
+        model.speaker.speak(l.ja, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * LearnLevel.current.rateFactor)
     }
 
     private func run(_ model: AppModel?, _ f: @escaping () async throws -> Void) async {
@@ -205,9 +253,10 @@ struct LearnView: View {
     @State private var typed = ""
     @State private var practice: [String: String] = [:]
     @FocusState private var typing: Bool
-    /// show the Cantonese meaning of every line (off: tap 👁 睇中文 on a line to see just that one) (build 30)
+    /// show the Cantonese meaning of every line (off: tap 睇中文 on a line to see just that one) (build 30)
     @AppStorage("learnShowYue") private var showYue = true
     @State private var revealed: Set<String> = []
+    @State private var level = LearnLevel.current
     private let accent = Theme.accent(.jp)
 
     var body: some View {
@@ -286,8 +335,17 @@ struct LearnView: View {
 
     private var topicPicker: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(L("揀個題目，AI 老師會用簡單日文同你傾偈。你用日文答，我會照錄你講咗乜，再話你知邊度啱、邊度錯。"))
+            Text(L("揀程度同題目，AI 老師會用嗰個程度嘅日文同你傾偈。你用日文答，我會照錄你講咗乜，再話你知邊度啱、邊度錯。"))
                 .font(.subheadline).foregroundStyle(Theme.muted)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(L("程度")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                Picker(L("程度"), selection: $level) {
+                    ForEach(LearnLevel.allCases) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: level) { _, v in LearnLevel.current = v }
+                Text(level.detail).font(.footnote).foregroundStyle(Theme.muted)
+            }
             TextField(L("想傾咩？例如：壽司、去旅行、我嘅工作"), text: $topicText, axis: .vertical)
                 .lineLimit(1...3)
                 .focused($typing)
@@ -331,7 +389,7 @@ struct LearnView: View {
     private var chat: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(L("題目：\(lm.topic)")).font(.caption).foregroundStyle(Theme.muted)
+                Text(L("程度：\(level.name)　題目：\(lm.topic)")).font(.caption).foregroundStyle(Theme.muted)
                 Spacer()
                 Toggle(L("顯示中文"), isOn: $showYue)
                     .font(.footnote).foregroundStyle(.white)
