@@ -18,12 +18,19 @@ struct CourseLesson: Identifiable, Hashable {
 
 enum Syllabus {
     static let levels = ["N5", "N4", "N3", "N2", "N1"]
+    /// 進階專題 (build 53+): topic packs after N1, written into the app; no level test
+    static let packs = ["P1"]
+    static var packName: [String: String] { ["P1": L("商務日文與敬語")] }
+    static func isPack(_ lv: String) -> Bool { lv.hasPrefix("P") }
+    /// N5 … N1, or the pack's name
+    static func name(_ lv: String) -> String { packName[lv] ?? lv }
     static var levelNote: [String: String] { [
         "N5": L("入門：平假名片假名、基本句型、日常生字"),
         "N4": L("初級：普通形、て形應用、條件、授受、敬語入門"),
         "N3": L("中級：日常同新聞常用表達、推測、限定"),
         "N2": L("中高級：商務同文章常用文法"),
         "N1": L("高級：書面語、正式場合、評論文章"),
+        "P1": L("同日本公司、供應商打交道：電話、電郵、報價、請求、道歉、開會，同埋尊敬語、謙讓語點樣用啱。"),
     ] }
 
     /// "title|theme|grammar;grammar;..."
@@ -108,6 +115,16 @@ enum Syllabus {
             "結局|敘述|〜始末だ;〜に至る;〜ずじまい;〜に至っては",
             "書面慣用|書面|〜べく;〜べからず;〜まじき;〜んがため",
         ],
+        "P1": [
+            "敬語的基本|敬語三種、尊敬語同謙讓語嘅特別動詞|尊敬語の特別な動詞;謙譲語の特別な動詞;お／ご〜いただく;〜させていただく（使い方）",
+            "初次見面同交換名片|自我介紹、名片、公司同職位嘅叫法|弊社・御社・貴社;社内の人を社外で呼ぶとき;〜と申します・〜でございます;よろしくお願いいたします（場面別）",
+            "接聽電話|轉駁、留言、覆電話|ただいま席を外しております;〜でしょうか（丁寧な確認）;申し伝えます・お伝えいたします;恐れ入りますが",
+            "商務電郵|開頭、結尾、附件、跟進|お世話になっております;〜いただけますと幸いです;〜のほどよろしくお願いいたします;取り急ぎ〜まで",
+            "請求同婉拒|查詢庫存、預留、發貨、婉拒|〜ていただけないでしょうか;〜てもよろしいでしょうか;お手数ですが・恐縮ですが;〜かねます（丁寧な断り）",
+            "報價同講價|報價、折扣、付款條件、交貨期|〜でしたら（条件の提示）;〜で検討いたします;〜いただけると助かります;〜は難しいかと存じます",
+            "道歉同處理投訴|出錯、延誤、退換貨、賠償|申し訳ございません（程度の違い）;ご迷惑をおかけし〜;今後このようなことがないよう;〜につきましては",
+            "開會同約時間|會議、意見、確認、約時間|〜と存じます;〜ではないでしょうか;ご都合はいかがでしょうか;〜ということでよろしいでしょうか",
+        ],
     ]
 
     /// in the user's language (國語: zh-titles.json, build 46); worked out again when it changes
@@ -127,7 +144,7 @@ enum Syllabus {
     }
     nonisolated(unsafe) private static var cache: (key: String, lessons: [String: [CourseLesson]])?
 
-    static var all: [CourseLesson] { levels.flatMap { lessons[$0] ?? [] } }
+    static var all: [CourseLesson] { (levels + packs).flatMap { lessons[$0] ?? [] } }
     static func lesson(_ id: String) -> CourseLesson? { all.first { $0.id == id } }
     static func next(after id: String) -> CourseLesson? {
         let a = all
@@ -394,7 +411,7 @@ final class CourseModel: ObservableObject {
     /// the lessons and tests written into the app (build 36): shown at once, offline, and always ahead of
     /// anything the AI wrote earlier for the same lesson
     /// levels whose bundled files are finished and checked (files of a level still being written are left alone)
-    static let released: Set<String> = ["N5", "N4", "N3", "N2", "N1"]
+    static let released: Set<String> = ["N5", "N4", "N3", "N2", "N1", "P1"]
 
     static func bundled<T: Decodable>(_ name: String, _ t: T.Type) -> T? {
         guard released.contains(where: { name.contains("-\($0)") }), let u = Bundle.main.url(forResource: name, withExtension: "json"),
@@ -704,7 +721,7 @@ enum CourseZh {
         let n = Syllabus.lessons[level]?.count ?? 0
         guard n > 0 else { return false }
         return (1...n).allSatisfy { Bundle.main.url(forResource: "zh-course-\(level)-\($0)", withExtension: "json") != nil }
-            && Bundle.main.url(forResource: "zh-course-test-\(level)", withExtension: "json") != nil
+            && (Syllabus.isPack(level) || Bundle.main.url(forResource: "zh-course-test-\(level)", withExtension: "json") != nil)
     }
 
     static func localize(_ data: Data, _ name: String) -> Data {

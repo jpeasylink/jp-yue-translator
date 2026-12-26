@@ -191,3 +191,23 @@ When 「我嘅語言」 is 國語 the app swaps those strings while loading (`Co
 `check` flags Cantonese words in a 國語 string, Japanese runs that changed, a different number of lines, and
 answer choices that became the same. If a course file changes later, `todo` lists the new strings and `check`
 warns about map entries no longer used.
+
+## 進階專題 packs (build 53+)
+
+After N1 the course has topic packs for real-life use. Pack ids are `P1`, `P2`, …; lessons are `course-P1-1.json`
+etc., planned in `tools/course_skeleton.json` like the levels. Same lesson schema and quality rules as above, with:
+
+- Learners have finished N1 (or are close): the Japanese is natural, real-world (business, clinic, estate agent…),
+  as a Japanese person would really say or write it. Cantonese explanations say *when* to use each expression,
+  to whom, and what would sound rude or too stiff.
+- `vocab`: **20–25** words/set phrases per lesson, the ones most needed for the lesson's situation. Set phrases
+  (`表現`) are welcome (`お世話[せわ]になっております`). Prefer words not taught yet (`tools/list_words.py`); a key
+  term already taught in N5–N1 may be repeated when the lesson can't do without it (the validator only warns), but
+  never a word another pack lesson already has. No `extra` / `extraQuiz`.
+- `grammar`: the lesson's 表現 points, `p` copied exactly from the skeleton, same fields (`meaning`, `form`, `yue`,
+  `mistake`, 3+ `ex`). `form` may describe the situation/structure instead of a conjugation.
+- `quiz`: bank of 30–36, same mix rules (≥8 mc, ≥6 fill, ≥4 listen with audioYue, ≥3 order, ≥3 rq, each 表現 ≥3
+  items tagged `g`, every vocab word in some item). Good pack items: choose the right keigo for the situation, spot
+  the expression that would be rude, complete an email or phone line.
+- No level test for packs.
+- Check: `python3 tools/validate_course.py P1` — 0 errors.

@@ -61,6 +61,7 @@ enum LearnLevel: String, CaseIterable, Identifiable {
                 // the level of the last lesson opened, else the level the course was started at
                 let lv = p.last.map { String($0.prefix(2)) } ?? p.start
                 if let l = LearnLevel(rawValue: lv) { return l }
+                if Syllabus.isPack(lv) { return .adv }
             }
             return .n5
         }

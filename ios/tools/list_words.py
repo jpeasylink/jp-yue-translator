@@ -7,7 +7,7 @@ BR = re.compile(r"\[([^\]]*)\]")
 def plain(s): return BR.sub("", s)
 def reading(s): return re.sub(r"[\u3400-\u9fff々ヶ]+\[([^\]]*)\]", r"\1", s)
 for f in sorted(os.listdir(DATA)):
-    if not f.startswith("course-N"): continue
+    if not (f.startswith("course-N") or f.startswith("course-P")): continue
     d = json.load(open(os.path.join(DATA, f), encoding="utf-8"))
     for k in ("vocab", "extra"):
         for w in d.get(k, []):

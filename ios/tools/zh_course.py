@@ -45,7 +45,7 @@ def name(f):
 
 
 def level(f):
-    return re.search(r'N\d', os.path.basename(f)).group(0)
+    return re.search(r'[NP]\d', os.path.basename(f)).group(0)
 
 
 def zpath(f):

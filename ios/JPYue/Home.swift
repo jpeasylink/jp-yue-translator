@@ -30,7 +30,7 @@ struct HomeView: View {
                     tile("list.bullet.clipboard", L("會話準備"), L("預先準備問題同對方可能嘅回答"), nil, nil) { open(1) }
                     tile("captions.bubble", L("字幕"), L("將對方講嘅日文即時顯示做字幕"), nil, nil) { open(2) }
                     tile("person.2.wave.2", L("學日文"), L("揀場景，同 AI 老師做會話練習"), nil, nil) { open(3) }
-                    tile("book.closed", L("日文課程"), L("N5 到 N1，生字、文法、練習"), courseLine, Theme.accent(.hk)) { open(4) }
+                    tile("book.closed", L("日文課程"), L("N5 到 N1 同進階專題，生字、文法、練習"), courseLine, Theme.accent(.hk)) { open(4) }
                     tile("clock.arrow.circlepath", L("對話記錄"), L("按日期查看以往嘅翻譯對話"), nil, nil) { history() }
                     tile("gearshape", L("設定"), L("語言、API key、聲音同語速"), nil, nil) { settings() }
                 }
@@ -58,7 +58,7 @@ struct HomeView: View {
     private func refresh() {
         let cm = CourseModel()
         due = cm.dueCards.count
-        if let l = cm.continueLesson { cont = L("\(l.level) 第\(l.n)課") } else { cont = "" }
+        if let l = cm.continueLesson { cont = L("\(Syllabus.name(l.level)) 第\(l.n)課") } else { cont = "" }
     }
 
     private func tile(_ icon: String, _ name: String, _ desc: String, _ status: String?, _ tint: Color?, _ action: @escaping () -> Void) -> some View {

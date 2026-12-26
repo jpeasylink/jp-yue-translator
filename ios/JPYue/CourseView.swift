@@ -68,7 +68,7 @@ struct CourseView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(cm.progress.last == nil ? L("開始學習") : L("繼續上次進度")).font(.headline)
-                            Text(L("\(l.level) 第\(l.n)課　\(l.title)")).font(.subheadline).foregroundStyle(.white.opacity(0.85))
+                            Text(L("\(Syllabus.name(l.level)) 第\(l.n)課　\(l.title)")).font(.subheadline).foregroundStyle(.white.opacity(0.85))
                         }
                         Spacer()
                         Image(systemName: "chevron.right")
@@ -95,6 +95,7 @@ struct CourseView: View {
     }
 
     private var levelPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
         HStack(spacing: 6) {
             ForEach(Syllabus.levels, id: \.self) { lv in
                 Button { level = lv } label: {
@@ -109,6 +110,23 @@ struct CourseView: View {
                 }
             }
         }
+        // 進階專題 (build 53): topic packs after N1
+        Text(L("進階專題")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted).padding(.top, 2)
+        ForEach(Syllabus.packs, id: \.self) { pk in
+            Button { level = pk } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "briefcase").frame(width: 22)
+                    Text(Syllabus.name(pk)).font(.subheadline.weight(.bold))
+                    Spacer()
+                    ProgressView(value: cm.levelDone(pk)).tint(.green).frame(width: 60)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .frame(maxWidth: .infinity)
+                .background(pk == shown ? Color.white.opacity(0.16) : Theme.card, in: RoundedRectangle(cornerRadius: 10))
+                .foregroundStyle(.white)
+            }
+        }
+        }
     }
 
     private var levelHeader: some View {
@@ -116,9 +134,10 @@ struct CourseView: View {
         let done = ls.filter { cm.progress.done[$0.id] != nil }.count
         return VStack(alignment: .leading, spacing: 8) {
             Text(Syllabus.levelNote[shown] ?? "").font(.subheadline).foregroundStyle(Theme.muted)
+            if Syllabus.isPack(shown) { Text(Syllabus.name(shown)).font(.title3.weight(.bold)) }
             Text(L("完成 \(done)／\(ls.count) 課") + (cm.progress.tests[shown].map { L("　等級測驗最高 \($0)%") } ?? ""))
                 .font(.footnote).foregroundStyle(Theme.muted)
-            HStack(spacing: 8) {
+            if !Syllabus.isPack(shown) { HStack(spacing: 8) {
                 if cm.progress.start != shown {
                     Button(L("由 \(shown) 開始學")) { cm.progress.start = shown; cm.progress.last = nil; cm.saveProgress() }
                         .font(.footnote.weight(.semibold))
@@ -134,7 +153,7 @@ struct CourseView: View {
                         .background(Theme.card, in: Capsule())
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(.white) }
         }
     }
 
@@ -234,7 +253,7 @@ struct LessonView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(L("\(lesson.level) 第\(lesson.n)課　\(lesson.title)")).font(.title3.weight(.bold))
+                Text(L("\(Syllabus.name(lesson.level)) 第\(lesson.n)課　\(lesson.title)")).font(.title3.weight(.bold))
                 Text(L("主題：\(lesson.theme)　文法：\("\u{1}")").replacingOccurrences(of: "\u{1}", with: lesson.grammar.joined(separator: "、"))).font(.footnote).foregroundStyle(Theme.muted)
                 if let c = cm.content(lesson.id) {
                     Picker("", selection: $tab) {
@@ -385,7 +404,7 @@ struct LessonView: View {
                 path.removeLast()
                 path.append(.lesson(n.id))
             } label: {
-                Text(L("下一課：\(n.level) 第\(n.n)課 \(n.title) ›")).font(.headline).frame(maxWidth: .infinity).frame(height: 46)
+                Text(L("下一課：\(Syllabus.name(n.level)) 第\(n.n)課 \(n.title) ›")).font(.headline).frame(maxWidth: .infinity).frame(height: 46)
                     .background(Theme.accent(.jp), in: Capsule()).foregroundStyle(.white)
             }
         }

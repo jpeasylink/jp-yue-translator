@@ -10,6 +10,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "..", "JPYue", "CourseData")
 SKEL = json.load(open(os.path.join(HERE, "course_skeleton.json"), encoding="utf-8"))
 TARGET = {"N5": 40, "N4": 45, "N3": 60, "N2": 60, "N1": 60}
+# 進階專題 packs (build 53+): topic packs after N1, ~20 words a lesson, no level test
+PACKS = [k for k in SKEL if k.startswith("P")]
+for _p in PACKS: TARGET[_p] = 20
+ORDER = ["N5", "N4", "N3", "N2", "N1"] + PACKS
+def is_pack(lv): return lv.startswith("P")
 
 errors, warnings = [], []
 # same kana, different words (not spelling variants)
@@ -66,7 +71,7 @@ def check_yue(where, s, field):
 # every word taught (kanji spelling), to spot a Japanese word left without readings in mixed text
 JA_WORDS = set()
 for _f in os.listdir(DATA):
-    if _f.startswith("course-N"):
+    if _f.startswith("course-N") or _f.startswith("course-P"):
         try:
             for _w in json.load(open(os.path.join(DATA, _f), encoding="utf-8")).get("vocab", []):
                 _p = plain(_w.get("w", "")).lstrip("〜")
@@ -165,7 +170,7 @@ def extra_check(levels):
     def keys(ww):
         r = reading(ww)
         return {r, re.sub("する$", "", r), re.sub("に$", "", r), re.sub("と$", "", r)} - {""}
-    order = [(lv, sk) for lv in ["N5", "N4", "N3", "N2", "N1"] for sk in SKEL[lv]]
+    order = [(lv, sk) for lv in ORDER for sk in SKEL[lv]]
     data = {}
     for lv, sk in order:
         pth = os.path.join(DATA, f"course-{sk['id']}.json")
@@ -232,12 +237,12 @@ def lesson(lv, sk, seen):
         for key in {r, re.sub("する$", "", r), re.sub("に$", "", r)} - {""}:
             for (w2, p2) in seen.get("~" + key, []):
                 if p2 != p and {p, p2} not in DIFFERENT and (not any(is_kanji(x) for x in p) or not any(is_kanji(x) for x in p2) or re.sub("する$|に$", "", p) == re.sub("する$|に$", "", p2)):
-                    err(where, f"word {p} is {p2} again (taught in {w2})")
+                    (warn if is_pack(lv) and w2.startswith("N") else err)(where, f"word {p} is {p2} again (taught in {w2})")
         for key in {r, re.sub("する$", "", r), re.sub("に$", "", r)} - {""}:
             seen.setdefault("~" + key, []).append((where, p))
         if p and p not in plain(ex.get("ja", "")) and not any(is_kanji(x) for x in p):
             warn(where, f"word {p} not seen in its example")
-        if p in seen: err(where, f"word {p} already taught in {seen[p]}")
+        if p in seen: (warn if is_pack(lv) and seen[p].startswith("N") else err)(where, f"word {p} already taught in {seen[p]}")
         else: seen[p] = where
     g = c.get("grammar", [])
     if [x.get("p") for x in g] != sk["grammar"]:
@@ -332,7 +337,7 @@ def main():
     levels = sys.argv[1:] or [lv for lv in SKEL if any(f.startswith(f"course-{lv}-") for f in os.listdir(DATA))]
     seen = {}
     counts = {}
-    for lv in ["N5", "N4", "N3", "N2", "N1"]:
+    for lv in ORDER:
         if lv not in levels:
             # earlier levels still count for duplicates
             for sk in SKEL[lv]:
@@ -350,7 +355,7 @@ def main():
         for sk in SKEL[lv]:
             c = lesson(lv, sk, seen)
             if c: nw += len(c["vocab"]); ng += len(c["grammar"]); nq += len(c["quiz"])
-        test(lv)
+        if not is_pack(lv): test(lv)
         counts[lv] = (len(SKEL[lv]), nw, ng, nq)
         span_check(lv)
     xc = extra_check(levels)
