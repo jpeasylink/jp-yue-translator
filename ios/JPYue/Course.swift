@@ -19,9 +19,9 @@ struct CourseLesson: Identifiable, Hashable {
 enum Syllabus {
     static let levels = ["N5", "N4", "N3", "N2", "N1"]
     /// 進階專題 (build 53+): topic packs after N1, written into the app; no level test
-    static let packs = ["P1", "P2"]
-    static var packName: [String: String] { ["P1": L("商務日文與敬語"), "P2": L("醫療・睇醫生")] }
-    static let packIcon: [String: String] = ["P1": "briefcase", "P2": "cross.case"]
+    static let packs = ["P1", "P2", "P3"]
+    static var packName: [String: String] { ["P1": L("商務日文與敬語"), "P2": L("醫療・睇醫生"), "P3": L("租屋・生活手續")] }
+    static let packIcon: [String: String] = ["P1": "briefcase", "P2": "cross.case", "P3": "house"]
     static func isPack(_ lv: String) -> Bool { lv.hasPrefix("P") }
     /// N5 … N1, or the pack's name
     static func name(_ lv: String) -> String { packName[lv] ?? lv }
@@ -31,6 +31,7 @@ enum Syllabus {
         "N3": L("中級：日常同新聞常用表達、推測、限定"),
         "N2": L("中高級：商務同文章常用文法"),
         "N1": L("高級：書面語、正式場合、評論文章"),
+        "P3": L("喺日本生活：搵屋、簽約、搬屋、區役所、銀行、手機、倒垃圾、屋企維修同退租。"),
         "P2": L("喺日本睇醫生：預約、講症狀、檢查、藥房、睇牙、急症同住院，小朋友同婦科。"),
         "P1": L("同日本公司、供應商打交道：電話、電郵、報價、請求、道歉、開會，同埋尊敬語、謙讓語點樣用啱。"),
     ] }
@@ -136,6 +137,16 @@ enum Syllabus {
             "睇牙同睇眼|牙痛、補牙、洗牙、近視、隱形眼鏡、眼藥水|〜がしみる・〜がうずく;〜が欠けた・〜が取れた;〜が合わない（眼鏡・薬）",
             "急症同住院|119、救護車、急症室、住院、做手術、探病|緊急時の伝え方（119番通報）;助けを求める言い方;入院・手術の説明を聞く",
             "小朋友、婦科同身體檢查|兒科、打針、懷孕、產檢、健康檢查|子どもの症状の伝え方;予約・健診の申し込み;確認したいことの聞き方（〜かどうか・〜でしょうか）",
+        ],
+        "P3": [
+            "搵屋同睇樓|地產舖、間隔、租金、按金禮金、交通|希望条件の伝え方（〜以内・〜がいい）;〜付き・〜込み・〜別;内見の申し込み",
+            "簽約同入住|租約、擔保人、擔保公司、火險、交鎖匙|契約内容の確認（〜ということでしょうか）;費用の内訳を聞く;禁止事項の言い方（〜禁止・〜不可）",
+            "搬屋同水電煤|搬屋公司、開水電煤、上網、電器|使用開始・停止の申し込み;〜までに済ませる（期限）;立ち会いの日時を決める",
+            "區役所手續|住民登記、在留卡、個人編號、國民健康保險、年金|窓口での用件の言い方;必要書類の確認;手続きの順番（〜てから・〜た後で）",
+            "銀行同手提電話|開戶、印鑑、轉賬、提款卡、電話月費計劃|口座開設・解約の申し出;できない理由を聞く;プランの比較（〜と〜はどう違いますか）",
+            "倒垃圾同鄰居|垃圾分類、收集日、噪音、管理規則|ごみ出しのルール（〜の日に出す）;苦情をやわらかく伝える;〜ないようにお願いします",
+            "屋企出問題|漏水、冇熱水、壞咗、維修、管理公司|故障の伝え方（〜が出ない・〜が壊れた）;修理の依頼と日程;費用負担の確認",
+            "退租同搬走|退租通知、還原、退按金、轉地址|解約の申し出（〜付けで退去したい）;原状回復と敷金の話;転出・転居の届け出",
         ],
     ]
 
@@ -423,7 +434,7 @@ final class CourseModel: ObservableObject {
     /// the lessons and tests written into the app (build 36): shown at once, offline, and always ahead of
     /// anything the AI wrote earlier for the same lesson
     /// levels whose bundled files are finished and checked (files of a level still being written are left alone)
-    static let released: Set<String> = ["N5", "N4", "N3", "N2", "N1", "P1", "P2"]
+    static let released: Set<String> = ["N5", "N4", "N3", "N2", "N1", "P1", "P2", "P3"]
 
     static func bundled<T: Decodable>(_ name: String, _ t: T.Type) -> T? {
         guard released.contains(where: { name.contains("-\($0)") }), let u = Bundle.main.url(forResource: name, withExtension: "json"),
