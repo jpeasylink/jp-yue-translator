@@ -202,13 +202,17 @@ struct JaCard: View {
                 CourseChip(t: L("播放"), icon: "play.fill") { model.speaker.speak(p.text, side: .jp, lang: .ja) }
                 CourseChip(t: L("慢速播放"), icon: "tortoise") { model.speaker.speak(p.text, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
                 if shadow {
-                    CourseChip(t: Shadow.button(mic.on == "s"), icon: Shadow.icon(mic.on == "s"), on: mic.on == "s") {
+                    CourseChip(t: Shadow.button(mic.on == "s", again: said != nil), icon: Shadow.icon(mic.on == "s"), on: mic.on == "s") {
                         said = nil
                         mic.toggle("s", locale: "ja-JP", raw: true, shadow: true, model: model) { s in
                             said = ShadowOutcome(text: L("評分中…"))
                             let wav = mic.lastWav
                             Task { said = await Shadow.assess(said: s, wav: wav, ja: p.text, readings: p.pairs) }
                         }
+                    }
+                    if mic.on == "s" {
+                        CourseChip(t: L("取消"), icon: "xmark") { mic.cancel(model) }
+                        CourseChip(t: L("重錄"), icon: "arrow.counterclockwise") { mic.redo(model) }
                     }
                 }
             }
@@ -217,7 +221,7 @@ struct JaCard: View {
             else if !mic.err.isEmpty { Text(mic.err).font(.footnote).foregroundStyle(Theme.warn) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onDisappear { mic.stop(model) }
+        .onDisappear { mic.cancel(model) }
     }
 }
 

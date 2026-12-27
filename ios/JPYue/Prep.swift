@@ -212,8 +212,12 @@ final class PrepMic: ObservableObject {
     @Published var seconds = 0
     private(set) var limit = 30
 
+    /// build 62: the same recording started again (重錄)
+    private var again: (() -> Void)?
+
     func toggle(_ tag: String, locale: String, raw: Bool = false, shadow: Bool = false, limit: Int = 30, model: AppModel, done: @escaping (String) -> Void) {
         if on != nil { stop(model); return }
+        again = { [weak self] in self?.toggle(tag, locale: locale, raw: raw, shadow: shadow, limit: limit, model: model, done: done) }
         #if DEBUG
         // simulator test without a mic: launch with SHADOW_STUB="それ" (what it "hears")
         if shadow, let st = ProcessInfo.processInfo.environment["SHADOW_STUB"] {
@@ -223,7 +227,7 @@ final class PrepMic: ObservableObject {
             pause = Task { [weak self] in
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: 200_000_000)
-                    guard let self, self.on == tag else { return }
+                    guard !Task.isCancelled, let self, self.on == tag else { return }
                     let t = Date().timeIntervalSince(begun)
                     self.seconds = Int(t)
                     if t > 1.5 { self.live = st }
@@ -280,7 +284,8 @@ final class PrepMic: ObservableObject {
                     pause = Task { [weak self] in
                         while !Task.isCancelled {
                             try? await Task.sleep(nanoseconds: 100_000_000)
-                            guard let self, self.on == tag else { return }
+                            // a cancelled loop (取消／重錄) must not touch the next recording
+                            guard !Task.isCancelled, let self, self.on == tag else { return }
                             let t = Date().timeIntervalSince(begun)
                             if Int(t) != self.seconds { self.seconds = Int(t) }
                             // only the safety limit; the user taps 「講完」 (build 61)
@@ -305,6 +310,27 @@ final class PrepMic: ObservableObject {
         var spoke = false
         var floor: Float = 0
         var samples = 0
+    }
+
+    /// build 62 (取消): stop and throw the try away — nothing is scored or sent
+    func cancel(_ model: AppModel) {
+        guard on != nil else { return }
+        pause?.cancel()
+        model.speech.onLevel = nil
+        model.speech.stop()
+        model.speech.capture = nil
+        lastWav = nil
+        finish = nil
+        on = nil
+        live = ""
+        seconds = 0
+    }
+
+    /// build 62 (重錄): throw the try away and start recording again at once
+    func redo(_ model: AppModel) {
+        let a = again
+        cancel(model)
+        a?()
     }
 
     func stop(_ model: AppModel) {
@@ -447,7 +473,7 @@ struct PrepView: View {
                 Button(L("取消"), role: .cancel) { confirmDelete = nil }
             }
         }
-        .onDisappear { mic.stop(model) }
+        .onDisappear { mic.cancel(model) }
         .onChange(of: visible) { _, v in if !v { mic.stop(model) } }
         .onAppear {
             #if DEBUG
@@ -541,13 +567,17 @@ struct PrepView: View {
                     small(L("播放"), icon: "play.fill") { model.speaker.speak(l.ja, side: .jp, lang: .ja) }
                     small(L("慢速播放"), icon: "tortoise") { model.speaker.speak(l.ja, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
                     if practice {
-                        small(Shadow.button(mic.on == key), icon: Shadow.icon(mic.on == key), on: mic.on == key) {
+                        small(Shadow.button(mic.on == key, again: feedback[key] != nil), icon: Shadow.icon(mic.on == key), on: mic.on == key) {
                             feedback[key] = nil
                             mic.toggle(key, locale: "ja-JP", raw: true, shadow: true, model: model) { said in
                                 feedback[key] = ShadowOutcome(text: L("評分中…"))
                                 let wav = mic.lastWav
                                 Task { feedback[key] = await Shadow.assess(said: said, wav: wav, ja: l.ja, readings: l.readings) }
                             }
+                        }
+                        if mic.on == key {
+                            small(L("取消"), icon: "xmark") { mic.cancel(model) }
+                            small(L("重錄"), icon: "arrow.counterclockwise") { mic.redo(model) }
                         }
                     }
                     if use { small(L("拎去用")) { model.usePrepared(l); close() } }

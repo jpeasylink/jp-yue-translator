@@ -244,6 +244,8 @@ enum StringTable {
         "%@（%@%%）聽到：%@": ("%@（%@%%）聽到：%@", "%@ (%@%%) Heard: %@"),
         "用呢句答": ("用這句回答", "Use this answer"),
         "聽到：%@": ("聽到：%@", "Heard: %@"),
+        "重錄": ("重錄", "Redo"),
+        "再讀一次": ("再讀一次", "Try again"),
         "錄音中・講完撳呢度": ("錄音中・說完按這裡", "Recording · tap when done"),
         "錄音中 %@ 秒（最長 %@ 秒），講完撳黃色掣": ("錄音中 %@ 秒（最長 %@ 秒），說完按黃色按鈕", "Recording %@ s (up to %@ s). Tap the yellow button when done."),
         "用日文講": ("用日文說", "Speak in Japanese"),

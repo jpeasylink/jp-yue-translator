@@ -78,7 +78,7 @@ enum Shadow {
         return feedback(score(said: s, ja: ja, readings: readings)) + "\n" + L("聽到：\(s)")
     }
 
-    static func button(_ on: Bool) -> String { on ? L("錄音中・講完撳呢度") : L("跟讀練習") }
+    static func button(_ on: Bool, again: Bool = false) -> String { on ? L("錄音中・講完撳呢度") : again ? L("再讀一次") : L("跟讀練習") }
     static func icon(_ on: Bool) -> String { on ? "stop.fill" : "mic" }
     /// build 61: recording goes on until the user taps; show the time and what was heard so far
     @MainActor static func status(_ mic: PrepMic) -> String {

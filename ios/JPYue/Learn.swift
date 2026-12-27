@@ -330,7 +330,7 @@ struct LearnView: View {
         }
     }
 
-    private func stopAll() { mic.stop(model); model.speaker.stop(); typing = false }
+    private func stopAll() { mic.cancel(model); model.speaker.stop(); typing = false }
 
     // MARK: choosing a topic
 
@@ -481,13 +481,17 @@ struct LearnView: View {
                 small(L("播放"), icon: "play.fill") { model.speaker.speak(l.ja, side: .jp, lang: .ja) }
                 small(L("慢速播放"), icon: "tortoise") { slow(l.ja) }
                 if practiceIt {
-                    small(Shadow.button(mic.on == key), icon: Shadow.icon(mic.on == key), on: mic.on == key) {
+                    small(Shadow.button(mic.on == key, again: practice[key] != nil), icon: Shadow.icon(mic.on == key), on: mic.on == key) {
                         practice[key] = nil
                         mic.toggle(key, locale: "ja-JP", raw: true, shadow: true, model: model) { said in
                             practice[key] = ShadowOutcome(text: L("評分中…"))
                             let wav = mic.lastWav
                             Task { practice[key] = await Shadow.assess(said: said, wav: wav, ja: l.ja, readings: l.readings) }
                         }
+                    }
+                    if mic.on == key {
+                        small(L("取消"), icon: "xmark") { mic.cancel(model) }
+                        small(L("重錄"), icon: "arrow.counterclockwise") { mic.redo(model) }
                     }
                     small(L("用呢句答")) { Task { await lm.answer(l.ja, typed: true, model: model) } }
                 }
@@ -513,6 +517,11 @@ struct LearnView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L("錄音中 \(mic.seconds) 秒（最長 \(mic.limit) 秒），講完撳黃色掣")).font(.footnote).foregroundStyle(.yellow)
                     Text(mic.live.isEmpty ? L("用日文講") : mic.live).font(.title3).foregroundStyle(.yellow)
+                    // build 62: said it wrong — throw it away (nothing goes to the tutor), or start again
+                    HStack(spacing: 6) {
+                        small(L("取消"), icon: "xmark") { mic.cancel(model) }
+                        small(L("重錄"), icon: "arrow.counterclockwise") { mic.redo(model) }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
