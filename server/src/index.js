@@ -152,11 +152,26 @@ async function pronunciation(req, env) {
   return new Response(up.body, { headers: { "content-type": "application/json", "cache-control": "no-store" } });
 }
 
+let checked = { at: 0, result: null };
+/** Do Claude and Azure accept the keys? Both calls are free (a model list, a token). Asked at most once a minute. */
+async function keysWork(env) {
+  if (Date.now() - checked.at > 60e3) {
+    const status = async (url, o) => { try { return (await fetch(url, o)).status; } catch { return 0; } };
+    const [claude, azure] = await Promise.all([
+      env.ANTHROPIC_KEY ? status((env.ANTHROPIC_BASE ?? "https://api.anthropic.com") + "/v1/models?limit=1", { headers: { "x-api-key": env.ANTHROPIC_KEY, "anthropic-version": "2026-10-21" } }) : "missing",
+      env.AZURE_SPEECH_KEY ? status((env.AZURE_BASE ?? `https://${env.AZURE_REGION}.api.cognitive.microsoft.com`) + "/sts/v1.0/issueToken", { method: "POST", body: "", headers: { "ocp-apim-subscription-key": env.AZURE_SPEECH_KEY } }) : "missing",
+    ]);
+    checked = { at: Date.now(), result: { claude, azure } };
+  }
+  return checked.result;
+}
+
 export default {
   async fetch(req, env, ctx) {
     const path = new URL(req.url).pathname, at = req.method + " " + path;
     // only says whether the two keys are there, never what they are
     if (at === "GET /health") return json({ ok: true, claude: !!env.ANTHROPIC_KEY, azure: !!env.AZURE_SPEECH_KEY });
+    if (at === "GET /health/keys") return json(await keysWork(env));
     if (!env.DEV_TOKEN && !env.ALLOWED_COUNTRIES.split(",").map((s) => s.trim()).includes(req.cf?.country ?? "")) return fail("region");
     try {
       switch (at) {

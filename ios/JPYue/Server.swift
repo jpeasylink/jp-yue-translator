@@ -7,12 +7,12 @@ import Foundation
 // App Attest, gets a session for a few hours, and sends that with every call.
 
 enum Server {
-    /// The server's address. While this is empty the App works as before, with the keys typed in 設定.
+    /// The server's address. If this were empty, the App would use keys typed in 設定, as before build 66.
     static let url: String = {
         #if DEBUG
         if let u = ProcessInfo.processInfo.environment["SERVER_URL"] { return u }
         #endif
-        return ""
+        return "https://jpyue-server.jpyue-server.workers.dev"
     }()
     static var isOn: Bool { !url.isEmpty }
     /// 設定 must be opened first: no server and no key
