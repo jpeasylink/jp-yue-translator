@@ -15,6 +15,11 @@ enum Claude {
     /// Streams a reply from the Messages API; onText gets the whole text so far.
     static func stream(_ prompt: String, model: String, effort: String = "low",
                        onText: @escaping @MainActor (String) -> Void) async throws -> String {
+        if Server.isOn {
+            var r = Server.request("/v1/messages", timeout: 120)
+            r.httpBody = try JSONSerialization.data(withJSONObject: ["model": model, "effort": effort, "prompt": prompt])
+            return try await Server.withSession(r) { try await read($0, onText: onText) }
+        }
         let key = APIKey.value
         guard !key.isEmpty else { throw ClaudeError.noKey }
         var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
@@ -29,12 +34,17 @@ enum Claude {
             "messages": [["role": "user", "content": prompt]],
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return try await read(req, onText: onText)
+    }
 
+    /// sends the request and reads the streamed answer; the server passes Claude's stream on unchanged
+    private static func read(_ req: URLRequest, onText: @escaping @MainActor (String) -> Void) async throws -> String {
         let (bytes, resp) = try await URLSession.shared.bytes(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if status != 200 {
             var raw = ""
             for try await line in bytes.lines { raw += line }
+            if Server.isOn { throw Server.failure(Data(raw.utf8), status: status) }
             if status == 401 { throw ClaudeError.http(L("API key 唔啱，請喺「設定」再入過")) }
             if let j = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
                let e = j["error"] as? [String: Any], let m = e["message"] as? String { throw ClaudeError.http(m) }

@@ -8,6 +8,7 @@ struct JPYueApp: App {
             ContentView()
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
+                .task { Server.warmUp() }
         }
     }
 }
@@ -60,7 +61,7 @@ struct ContentView: View {
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showHistory) { HistoryView() }
         .onChange(of: scenePhase) { _, ph in if ph == .active { model.jumpToEnd += 1 } }
-        .onAppear { if APIKey.value.isEmpty && page == 0 && !home { showSettings = true } }
+        .onAppear { if Server.needsKey && page == 0 && !home { showSettings = true } }
     }
 
     /// from 主頁 to a page
@@ -70,7 +71,7 @@ struct ContentView: View {
         withAnimation(.easeOut(duration: 0.25)) { home = false }
         if p == 0 {
             model.jumpToEnd += 1
-            if APIKey.value.isEmpty { showSettings = true }
+            if Server.needsKey { showSettings = true }
         }
     }
 
@@ -99,7 +100,7 @@ struct ContentView: View {
             hideKeyboard()
             if p == 0 { model.jumpToEnd += 1 }
         }
-        .onAppear { if APIKey.value.isEmpty && page == 0 { showSettings = true } }
+        .onAppear { if Server.needsKey && page == 0 { showSettings = true } }
     }
 
     /// close the keyboard first and turn the page a moment later: turning while the keyboard is still going away
@@ -520,6 +521,31 @@ struct HalfView: View {
     }
 }
 
+/// 設定: how much of today's AI allowance this phone has used
+struct UsageSection: View {
+    @State private var usage: Server.Usage?
+    @State private var err = ""
+
+    var body: some View {
+        Section {
+            if let u = usage {
+                LabeledContent(L("AI（翻譯、AI 老師）"), value: money(u.hkd, u.hkdLimit))
+                LabeledContent(L("跟讀發音評分"), value: L("\(num(u.pronMin)) / \(num(u.pronMinLimit)) 分鐘"))
+                if let t = u.total {
+                    LabeledContent(L("全個 App 今日"), value: money(t.hkd, t.limit))
+                    LabeledContent(L("全個 App 今個月"), value: "HK$" + String(format: "%.2f", t.month))
+                }
+                LabeledContent(L("機號"), value: u.device).textSelection(.enabled)
+            } else if err.isEmpty { ProgressView() } else { Text(err).foregroundStyle(.secondary) }
+        } header: { Text(L("今日用量")) } footer: { Text(L("到咗上限會自動停，日本時間半夜 12 點重新計。跟讀練習嘅錄音會傳去 Microsoft Azure 評發音。")) }
+        .task {
+            do { usage = try await Server.usage() } catch { err = error.localizedDescription }
+        }
+    }
+    private func num(_ v: Double) -> String { String(format: v == v.rounded() ? "%.0f" : "%.1f", v) }
+    private func money(_ a: Double, _ b: Double) -> String { "HK$" + String(format: "%.2f", a) + " / " + num(b) }
+}
+
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var model: AppModel
@@ -546,24 +572,28 @@ struct SettingsView: View {
         NavigationStack {
           ScrollViewReader { proxy in
             Form {
-                Section {
-                    SecureField("sk-ant-...", text: $apiKey).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .onAppear { apiKey = APIKey.value }
-                        .onChange(of: apiKey) { _, v in APIKey.value = v }
-                } header: { Text("Anthropic API key") } footer: { Text(L("存喺 iPhone 嘅鑰匙圈（Keychain），只會直接傳去 Anthropic。")) }
-                Section {
-                    SecureField(L("Azure Speech key"), text: $azureKey).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .onAppear { azureKey = AzureKey.key }
-                        .onChange(of: azureKey) { _, v in AzureKey.key = v }
-                    HStack {
-                        Text(L("地區（Region）"))
-                        TextField("japaneast", text: $azureRegion).multilineTextAlignment(.trailing)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .onAppear { azureRegion = UserDefaults.standard.string(forKey: "azureRegion") ?? "" }
-                            .onChange(of: azureRegion) { _, v in AzureKey.region = v }
+                if Server.isOn {
+                    UsageSection()
+                } else {
+                    Section {
+                        SecureField("sk-ant-...", text: $apiKey).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .onAppear { apiKey = APIKey.value }
+                            .onChange(of: apiKey) { _, v in APIKey.value = v }
+                    } header: { Text("Anthropic API key") } footer: { Text(L("存喺 iPhone 嘅鑰匙圈（Keychain），只會直接傳去 Anthropic。")) }
+                    Section {
+                        SecureField(L("Azure Speech key"), text: $azureKey).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .onAppear { azureKey = AzureKey.key }
+                            .onChange(of: azureKey) { _, v in AzureKey.key = v }
+                        HStack {
+                            Text(L("地區（Region）"))
+                            TextField("japaneast", text: $azureRegion).multilineTextAlignment(.trailing)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .onAppear { azureRegion = UserDefaults.standard.string(forKey: "azureRegion") ?? "" }
+                                .onChange(of: azureRegion) { _, v in AzureKey.region = v }
+                        }
+                    } header: { Text(L("Azure 發音評估（跟讀練習）")) } footer: {
+                        Text(L("填咗 key，跟讀練習會將錄音傳去 Microsoft Azure，逐個字對住原句評發音。key 存喺鑰匙圈。唔填就用 iPhone 內置辨識評分。"))
                     }
-                } header: { Text(L("Azure 發音評估（跟讀練習）")) } footer: {
-                    Text(L("填咗 key，跟讀練習會將錄音傳去 Microsoft Azure，逐個字對住原句評發音。key 存喺鑰匙圈。唔填就用 iPhone 內置辨識評分。"))
                 }
                 Section {
                     // build 45: the other person always speaks Japanese; this is the user's own language

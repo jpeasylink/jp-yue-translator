@@ -1,0 +1,31 @@
+{
+  "name": "jpyue-server",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "durable_objects": { "bindings": [{ "name": "LEDGER", "class_name": "Ledger" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Ledger"] }],
+  // The two keys are NOT here: ANTHROPIC_KEY and AZURE_SPEECH_KEY are Secrets set in the Cloudflare dashboard.
+  // Everything below can be changed and redeployed without a new App build.
+  "vars": {
+    "APP_ID": "22VA78CUJF.com.jpeasylink.jpyuetranslator",
+    "AZURE_REGION": "japaneast",
+    // daily money limits in HK$: one phone / the whole App
+    "DEVICE_HKD_PER_DAY": "10",
+    "TOTAL_HKD_PER_DAY": "30",
+    // daily minutes of 跟讀 recordings sent to Azure: one phone / the whole App
+    "DEVICE_PRON_MIN_PER_DAY": "10",
+    "TOTAL_PRON_MIN_PER_DAY": "20",
+    "DEVICE_CALLS_PER_MIN": "40",
+    "NEW_DEVICES_PER_DAY": "20",
+    "HKD_PER_USD": "7.84",
+    // the day starts at midnight Japan time
+    "DAY_UTC_OFFSET_HOURS": "9",
+    // Anthropic's Supported Regions Policy goes by where the user is. Hong Kong, Macau and mainland China are
+    // not on its list, so do not add them: https://www.anthropic.com/legal/supported-regions
+    "ALLOWED_COUNTRIES": "JP,TW,MY,SG",
+    // phones (short id shown in the App's settings) that may see the whole App's spending
+    "OWNER_DEVICES": ""
+  }
+}

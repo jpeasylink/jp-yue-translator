@@ -75,6 +75,8 @@ struct PronResult: Equatable {
 }
 
 enum AzurePron {
+    /// through the server, or with a key of one's own while there is no server
+    static var available: Bool { Server.isOn || AzureKey.isSet }
     enum Fail: Error { case noKey, http(Int), net(String), notHeard(String), bad }
 
     /// a 44-byte RIFF header in front of 16 kHz mono 16-bit samples
@@ -112,6 +114,20 @@ enum AzurePron {
     }
 
     static func assess(wav: Data, reference: String) async throws -> PronResult {
+        if Server.isOn {
+            var r = Server.request("/v1/pronunciation", timeout: 20)
+            r.setValue("audio/wav; codecs=audio/pcm; samplerate=16000", forHTTPHeaderField: "content-type")
+            r.setValue(header(reference: reference), forHTTPHeaderField: "Pronunciation-Assessment")
+            r.httpBody = wav
+            return try await Server.withSession(r) { r in
+                let (data, resp): (Data, URLResponse)
+                do { (data, resp) = try await URLSession.shared.data(for: r) }
+                catch { throw Fail.net(error.localizedDescription) }
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                guard code == 200 else { throw Server.failure(data, status: code) }
+                return try parse(data)
+            }
+        }
         guard AzureKey.isSet else { throw Fail.noKey }
         let req = request(wav: wav, reference: reference, key: AzureKey.key, region: AzureKey.region)
         let (data, resp): (Data, URLResponse)
@@ -148,6 +164,7 @@ enum AzurePron {
     }
 
     static func message(_ e: Error) -> String {
+        if let s = e as? Server.Failure { return s.localizedDescription }
         switch e as? Fail {
         case .noKey: return ""
         case .http(401): return L("Azure key 或者地區（Region）唔啱（401）")

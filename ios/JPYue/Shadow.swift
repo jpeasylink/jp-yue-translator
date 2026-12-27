@@ -108,7 +108,7 @@ extension Shadow {
             catch { return ShadowOutcome(text: old, note: AzurePron.message(error)) }
         }
         #endif
-        guard AzureKey.isSet else { return ShadowOutcome(text: old) }
+        guard AzurePron.available else { return ShadowOutcome(text: old) }
         guard let wav, wav.count > 44 + 3200 else { return ShadowOutcome(text: old, note: L("錄音太短，Azure 評唔到")) }
         let ref = ja.components(separatedBy: "——").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "、")
         do { return ShadowOutcome(text: old, azure: try await AzurePron.assess(wav: wav, reference: ref)) }

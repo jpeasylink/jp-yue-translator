@@ -31,7 +31,7 @@ struct HomeView: View {
                     tile("person.2.wave.2", L("語音對話練習"), L("揀場景，同 AI 老師用把聲做日文會話練習"), nil, nil) { open(2) }
                     tile("book.closed", L("日文課程"), L("N5 到 N1 同進階專題，生字、文法、練習"), courseLine, Theme.accent(.hk)) { open(3) }
                     tile("clock.arrow.circlepath", L("對話記錄"), L("按日期查看以往嘅翻譯對話"), nil, nil) { history() }
-                    tile("gearshape", L("設定"), L("語言、API key、聲音同語速"), nil, nil) { settings() }
+                    tile("gearshape", L("設定"), Server.isOn ? L("語言、聲音同語速") : L("語言、API key、聲音同語速"), nil, nil) { settings() }
                 }
             }
             .padding(16)

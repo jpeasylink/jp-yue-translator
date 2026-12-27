@@ -250,7 +250,7 @@ final class PrepMic: ObservableObject {
             seconds = 0
             self.limit = limit
             finish = done
-            model.speech.capture = shadow && AzureKey.isSet ? PCM16k() : nil
+            model.speech.capture = shadow && AzurePron.available ? PCM16k() : nil
             let begun = Date()
             let a = Activity()
             if shadow {
