@@ -574,7 +574,7 @@ struct SettingsView: View {
                             Text(c.name + (c == .en ? "" : "　" + c.detail)).tag(c)
                         }
                     }
-                } footer: { Text(L("對方一律講日文。翻譯、會話準備、學日文都會用你揀嘅語言。")) }
+                } footer: { Text(L("對方一律講日文。翻譯、會話準備、語音對話練習都會用你揀嘅語言。")) }
                 Section(L("翻譯")) {
                     Picker(L("翻譯模型"), selection: $modelId) {
                         Text(L("Claude Opus 5.5（最準）")).tag("claude-opus-5-5")
@@ -663,7 +663,7 @@ struct SettingsView: View {
 /// which page is showing: the translator, or 會話準備 (swipe left/right); tap a dot to go there
 struct PageDots: View {
     let page: Int
-    static var names: [String] { [L("翻譯"), L("會話準備"), L("學日文"), L("日文課程")] }
+    static var names: [String] { [L("翻譯"), L("會話準備"), L("語音對話練習"), L("日文課程")] }
     var body: some View {
         HStack(spacing: 6) {
             ForEach(0..<Self.names.count, id: \.self) { i in

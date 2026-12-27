@@ -304,7 +304,7 @@ struct LearnView: View {
                 ToolbarItem(placement: .topBarLeading) { Button(L("‹ 主頁")) { stopAll(); onBack() } }
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 3) {
-                        Text(L("學日文")).font(.headline)
+                        Text(L("語音對話練習")).font(.headline)
                         PageDots(page: 2)
                     }
                 }
