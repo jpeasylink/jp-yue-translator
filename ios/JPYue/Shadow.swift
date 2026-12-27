@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 // MARK: 跟讀練習 (build 51) — one scoring and one set of wording for 課程, 會話準備 and 學日文
 
@@ -80,4 +81,96 @@ enum Shadow {
     static func button(_ on: Bool) -> String { on ? L("講完") : L("跟讀練習") }
     static func icon(_ on: Bool) -> String { on ? "stop.fill" : "mic" }
     static var listening: String { L("聽緊，講完成句會自動停") }
+}
+
+// MARK: build 60 — one try, scored by Azure when a key is set, else (or when Azure fails) the old way
+
+struct ShadowOutcome {
+    /// the old result text, always there (fallback)
+    var text: String
+    var azure: PronResult?
+    /// why Azure was not used (shown above the old result)
+    var note: String = ""
+}
+
+extension Shadow {
+    @MainActor
+    static func assess(said: String, wav: Data?, ja: String, readings: [[String]]?) async -> ShadowOutcome {
+        let old = result(said: said, ja: ja, readings: readings)
+        #if DEBUG
+        // simulator test without a key or mic: AZURE_STUB = path of a saved Azure answer
+        if let p = ProcessInfo.processInfo.environment["AZURE_STUB"], let d = FileManager.default.contents(atPath: p) {
+            do { return ShadowOutcome(text: old, azure: try AzurePron.parse(d)) }
+            catch { return ShadowOutcome(text: old, note: AzurePron.message(error)) }
+        }
+        #endif
+        guard AzureKey.isSet else { return ShadowOutcome(text: old) }
+        guard let wav, wav.count > 44 + 3200 else { return ShadowOutcome(text: old, note: L("錄音太短，Azure 評唔到")) }
+        let ref = ja.components(separatedBy: "——").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "、")
+        do { return ShadowOutcome(text: old, azure: try await AzurePron.assess(wav: wav, reference: ref)) }
+        catch {
+            let m = AzurePron.message(error)
+            return ShadowOutcome(text: old, note: m.isEmpty ? "" : m + L("，改用舊方法評分。"))
+        }
+    }
+
+    /// where each Azure word sits in the line (UTF-16 offsets), in order; words not found are left out
+    static func place(_ words: [PronWord], in text: String) -> [(NSRange, PronWord)] {
+        let ns = text as NSString
+        var at = 0
+        var out: [(NSRange, PronWord)] = []
+        for w in words where w.error != "Insertion" && !w.text.isEmpty {
+            let r = ns.range(of: w.text, options: [.caseInsensitive, .widthInsensitive], range: NSRange(location: at, length: ns.length - at))
+            if r.location != NSNotFound { out.append((r, w)); at = r.location + r.length }
+        }
+        return out
+    }
+
+    static func color(_ w: PronWord) -> UIColor {
+        if w.error == "Omission" { return UIColor(white: 0.55, alpha: 1) }
+        if w.error == "Mispronunciation" || w.accuracy < 60 { return UIColor(red: 1, green: 0.36, blue: 0.36, alpha: 1) }
+        if w.accuracy < 80 { return UIColor(red: 1, green: 0.66, blue: 0.2, alpha: 1) }
+        return .white
+    }
+}
+
+
+/// what one try shows: Azure's scores and the line with each word coloured, or the old result
+struct ShadowResultView: View {
+    let o: ShadowOutcome
+    let ja: String
+    let readings: [[String]]?
+    var size: CGFloat = 19
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !o.note.isEmpty { Text(o.note).font(.footnote).foregroundStyle(Theme.warn) }
+            if let a = o.azure {
+                let pc = Int(a.pron.rounded())
+                Text(L("發音總分 \(pc)")).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(pc >= 80 ? Color.green : pc >= 60 ? Color.orange : Color.red)
+                Text(L("準確度 \(Int(a.accuracy.rounded()))・流暢度 \(Int(a.fluency.rounded()))・完整度 \(Int(a.completeness.rounded()))"))
+                    .font(.footnote).foregroundStyle(.white)
+                let placed = Shadow.place(a.words, in: ja)
+                var tint: [Int: UIColor] = [:]
+                var under: Set<Int> = []
+                let _ = placed.forEach { (r, w) in
+                    for i in r.location..<(r.location + r.length) {
+                        tint[i] = Shadow.color(w)
+                        if w.error == "Omission" { under.insert(i) }
+                    }
+                }
+                RubyText(text: ja, rb: readings, size: size, color: .white, tint: tint, underline: under)
+                let bad = a.words.filter { $0.error == "Mispronunciation" || ($0.error == "None" && $0.accuracy < 60) }.map(\.text)
+                let missed = a.words.filter { $0.error == "Omission" }.map(\.text)
+                let extra = a.words.filter { $0.error == "Insertion" }.map(\.text)
+                if !bad.isEmpty { Text(L("讀得唔準：\(bad.joined(separator: "、"))")).font(.footnote).foregroundStyle(Color(Shadow.color(PronWord(text: "", accuracy: 0, error: "Mispronunciation")))) }
+                if !missed.isEmpty { Text(L("讀漏咗：\(missed.joined(separator: "、"))")).font(.footnote).foregroundStyle(Theme.muted) }
+                if !extra.isEmpty { Text(L("多讀咗：\(extra.joined(separator: "、"))")).font(.footnote).foregroundStyle(Theme.muted) }
+                Text(L("紅色：讀錯或者唔清楚　橙色：接近　灰色加底線：讀漏")).font(.caption2).foregroundStyle(Theme.muted)
+            } else {
+                Text(o.text).font(.footnote).foregroundStyle(.white)
+            }
+        }
+    }
 }

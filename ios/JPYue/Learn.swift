@@ -252,7 +252,7 @@ struct LearnView: View {
     @StateObject private var mic = PrepMic()
     @State private var topicText = ""
     @State private var typed = ""
-    @State private var practice: [String: String] = [:]
+    @State private var practice: [String: ShadowOutcome] = [:]
     @FocusState private var typing: Bool
     /// show the Cantonese meaning of every line (off: tap 睇中文 on a line to see just that one) (build 30)
     @AppStorage("learnShowYue") private var showYue = true
@@ -484,7 +484,9 @@ struct LearnView: View {
                     small(Shadow.button(mic.on == key), icon: Shadow.icon(mic.on == key), on: mic.on == key) {
                         practice[key] = nil
                         mic.toggle(key, locale: "ja-JP", raw: true, shadow: true, model: model) { said in
-                            practice[key] = Shadow.result(said: said, ja: l.ja, readings: l.readings)
+                            practice[key] = ShadowOutcome(text: L("評分中…"))
+                            let wav = mic.lastWav
+                            Task { practice[key] = await Shadow.assess(said: said, wav: wav, ja: l.ja, readings: l.readings) }
                         }
                     }
                     small(L("用呢句答")) { Task { await lm.answer(l.ja, typed: true, model: model) } }
@@ -495,7 +497,7 @@ struct LearnView: View {
             } else if !mic.err.isEmpty, mic.errTag == key, practice[key] == nil {
                 Text(mic.err).font(.footnote).foregroundStyle(Theme.warn)
             } else if let p = practice[key] {
-                Text(p).font(.footnote).foregroundStyle(.white)
+                ShadowResultView(o: p, ja: l.ja, readings: l.readings)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

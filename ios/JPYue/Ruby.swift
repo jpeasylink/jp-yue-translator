@@ -11,6 +11,9 @@ struct RubyText: UIViewRepresentable {
     var color: UIColor = .label
     /// show only the readings given (text that mixes Cantonese and Japanese: no device guesses on the Chinese) (build 35)
     var onlyGiven = false
+    /// build 60 (跟讀 scored by Azure): colour of the character at a UTF-16 offset, and characters underlined
+    var tint: [Int: UIColor] = [:]
+    var underline: Set<Int> = []
 
     /// room on each side for a reading wider than its kanji at the start or end of a line: the label is this much
     /// wider than the view on both sides, and the text is indented by it, so the reading is drawn, not cut off (build 28)
@@ -79,31 +82,39 @@ struct RubyText: UIViewRepresentable {
         ps.lineBreakMode = .byWordWrapping
         let base: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: size), .foregroundColor: color, .paragraphStyle: ps]
         // pieces that must stay together: a kanji run with its reading, a run of Latin letters or digits, or one character
-        var units: [(String, String?)] = []
+        // each piece also keeps where it starts in the text (UTF-16), for tint and underline
+        var units: [(String, String?, Int)] = []
+        var at = 0
         func plain(_ t: String) {
             for c in t {
                 if c.isASCII, c.isLetter || c.isNumber, let last = units.last, last.1 == nil,
                    let lc = last.0.last, lc.isASCII, lc.isLetter || lc.isNumber {
                     units[units.count - 1].0.append(c)
-                } else { units.append((String(c), nil)) }
+                } else { units.append((String(c), nil, at)) }
+                at += c.utf16.count
             }
         }
         let ns = text as NSString
         var pos = 0
         for (range, r) in anns {
             plain(ns.substring(with: NSRange(location: pos, length: range.location - pos)))
+            at = range.location
             // the reading goes over the kanji only, not over kana in the word (e.g. 食べる → 食 over た)
             for (piece, reading) in Furigana.split(ns.substring(with: range), r) {
-                if let reading { units.append((piece, reading)) } else { plain(piece) }
+                if let reading { units.append((piece, reading, at)); at += piece.utf16.count } else { plain(piece) }
             }
             pos = range.location + range.length
+            at = pos
         }
         plain(ns.substring(from: pos))
 
         // characters that may not start a line: they stay at the end of the line before
         let noStart = Set("、。，．,.！!？?）)」』】〉》・ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ…")
         let maxW = (width ?? .greatestFiniteMagnitude) - 2
-        func piece(_ t: String, _ reading: String?) -> NSAttributedString {
+        func piece(_ t: String, _ reading: String?, _ off: Int = -1) -> NSAttributedString {
+            var base = base
+            if let c = tint[off] { base[.foregroundColor] = c }
+            if underline.contains(off) { base[.underlineStyle] = NSUnderlineStyle.single.rawValue }
             guard let reading else { return NSAttributedString(string: t, attributes: base) }
             // a reading wider than its kanji (私 わたし) at the start of a line starts at the line's edge, so the kanji
             // lines up with the text below instead of being pushed in (build 51); otherwise it is centred over the kanji
@@ -114,13 +125,13 @@ struct RubyText: UIViewRepresentable {
             a[NSAttributedString.Key(kCTRubyAnnotationAttributeName as String)] = ruby
             return NSAttributedString(string: t, attributes: a)
         }
-        func lineWidth(_ line: [(String, String?)]) -> CGFloat {
+        func lineWidth(_ line: [(String, String?, Int)]) -> CGFloat {
             let s = NSMutableAttributedString()
-            for (t, r) in line { s.append(piece(t, r)) }
+            for (t, r, o) in line { s.append(piece(t, r, o)) }
             return CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(s), nil, nil, nil))
         }
         // first sort the pieces into lines, measured by Core Text itself (readings included)
-        var lines: [[(String, String?)]] = [[]]
+        var lines: [[(String, String?, Int)]] = [[]]
         var hard: [Bool] = []          // line ended by a new line in the text
         for u in units {
             if u.0 == "\n" { hard.append(true); lines.append([]); continue }
@@ -140,8 +151,8 @@ struct RubyText: UIViewRepresentable {
         let out = NSMutableAttributedString()
         for (n, line) in lines.enumerated() {
             if n > 0 { out.append(NSAttributedString(string: hard[n - 1] ? "\n" : "\u{2028}", attributes: base)) }
-            for (t, r) in line {
-                out.append(piece(t, r))
+            for (t, r, o) in line {
+                out.append(piece(t, r, o))
             }
         }
         return out

@@ -200,6 +200,8 @@ final class PrepMic: ObservableObject {
     private var pause: Task<Void, Never>?
     private var finish: ((String) -> Void)?
     private var asked = false
+    /// build 60: the sound of the last 跟讀 try as WAV (only when an Azure key is set)
+    private(set) var lastWav: Data?
 
     /// shadow: 跟讀練習 (build 51) — listen to the whole sentence: Apple closing its recognition task at a pause no
     /// longer ends it (continuous), and it ends on ~1.3 s of quiet in the mic sound after speech started, at 10 s, or
@@ -228,7 +230,9 @@ final class PrepMic: ObservableObject {
             model.speaker.stop()
             live = ""
             err = ""
+            lastWav = nil
             finish = done
+            model.speech.capture = shadow && AzureKey.isSet ? PCM16k() : nil
             let begun = Date()
             let a = Activity()
             if shadow {
@@ -295,6 +299,8 @@ final class PrepMic: ObservableObject {
         pause?.cancel()
         model.speech.onLevel = nil
         let t = model.speech.stop()
+        lastWav = model.speech.capture?.wav
+        model.speech.capture = nil
         on = nil
         let f = finish
         finish = nil
@@ -314,7 +320,7 @@ struct PrepView: View {
     @State private var msg = ""
     @State private var cur: PrepItem?
     @State private var saved: [PrepItem] = Prep.load()
-    @State private var feedback: [String: String] = [:]
+    @State private var feedback: [String: ShadowOutcome] = [:]
     @State private var confirmDelete: PrepItem?
     private let accent = Theme.accent(.hk)
     @FocusState private var typing: Bool
@@ -525,7 +531,9 @@ struct PrepView: View {
                         small(Shadow.button(mic.on == key), icon: Shadow.icon(mic.on == key), on: mic.on == key) {
                             feedback[key] = nil
                             mic.toggle(key, locale: "ja-JP", raw: true, shadow: true, model: model) { said in
-                                feedback[key] = Shadow.result(said: said, ja: l.ja, readings: l.readings)
+                                feedback[key] = ShadowOutcome(text: L("評分中…"))
+                                let wav = mic.lastWav
+                                Task { feedback[key] = await Shadow.assess(said: said, wav: wav, ja: l.ja, readings: l.readings) }
                             }
                         }
                     }
@@ -536,7 +544,7 @@ struct PrepView: View {
             } else if !mic.err.isEmpty, mic.errTag == key, feedback[key] == nil {
                 Text(mic.err).font(.footnote).foregroundStyle(Theme.warn)
             } else if let f = feedback[key] {
-                Text(f).font(.footnote).foregroundStyle(.white)
+                ShadowResultView(o: f, ja: l.ja, readings: l.readings, size: 21)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

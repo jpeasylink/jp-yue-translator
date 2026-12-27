@@ -48,6 +48,8 @@ final class SpeechInput {
     var text: String { texts.values.first ?? "" }
     /// how loud the mic is (0...1), a few times a second, on the main thread
     var onLevel: ((Float) -> Void)?
+    /// build 60: also keep the mic sound as 16 kHz PCM for Azure (跟讀練習); set before start
+    var capture: PCM16k?
 
     static func askPermission() async -> String? {
         let speech = await withCheckedContinuation { c in
@@ -110,11 +112,13 @@ final class SpeechInput {
         node.removeTap(onBus: 0)
         if let recordTo { recorder.open(recordTo, format: fmt) }
         let rec = recorder
+        let cap = capture
         let level = onLevel
         var n = 0
         node.installTap(onBus: 0, bufferSize: 1024, format: fmt) { buf, _ in
             box.all.forEach { $0.append(buf) }
             rec.write(buf)
+            cap?.append(buf)
             n += 1
             if let level, n % 4 == 0, let ch = buf.floatChannelData?[0] {
                 var peak: Float = 0

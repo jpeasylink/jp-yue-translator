@@ -524,6 +524,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var model: AppModel
     @State private var apiKey = ""
+    @State private var azureKey = ""
+    @State private var azureRegion = ""
     @AppStorage(K.airpods) private var airpods = false
     @AppStorage(K.model) private var modelId = "claude-opus-5-5"
     @AppStorage(K.effort) private var effort = "high"
@@ -549,6 +551,20 @@ struct SettingsView: View {
                         .onAppear { apiKey = APIKey.value }
                         .onChange(of: apiKey) { _, v in APIKey.value = v }
                 } header: { Text("Anthropic API key") } footer: { Text(L("存喺 iPhone 嘅鑰匙圈（Keychain），只會直接傳去 Anthropic。")) }
+                Section {
+                    SecureField(L("Azure Speech key"), text: $azureKey).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .onAppear { azureKey = AzureKey.key }
+                        .onChange(of: azureKey) { _, v in AzureKey.key = v }
+                    HStack {
+                        Text(L("地區（Region）"))
+                        TextField("japaneast", text: $azureRegion).multilineTextAlignment(.trailing)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .onAppear { azureRegion = UserDefaults.standard.string(forKey: "azureRegion") ?? "" }
+                            .onChange(of: azureRegion) { _, v in AzureKey.region = v }
+                    }
+                } header: { Text(L("Azure 發音評估（跟讀練習）")) } footer: {
+                    Text(L("填咗 key，跟讀練習會將錄音傳去 Microsoft Azure，逐個字對住原句評發音。key 存喺鑰匙圈。唔填就用 iPhone 內置辨識評分。"))
+                }
                 Section {
                     // build 45: the other person always speaks Japanese; this is the user's own language
                     // build 50: one setting, four choices

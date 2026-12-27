@@ -191,7 +191,7 @@ struct JaCard: View {
     var size: CGFloat = 19
     var shadow: Bool = true
     @StateObject private var mic = PrepMic()
-    @State private var said = ""
+    @State private var said: ShadowOutcome?
 
     var body: some View {
         let p = Furigana.parse(ja)
@@ -203,15 +203,17 @@ struct JaCard: View {
                 CourseChip(t: L("慢速播放"), icon: "tortoise") { model.speaker.speak(p.text, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
                 if shadow {
                     CourseChip(t: Shadow.button(mic.on == "s"), icon: Shadow.icon(mic.on == "s"), on: mic.on == "s") {
-                        said = ""
+                        said = nil
                         mic.toggle("s", locale: "ja-JP", raw: true, shadow: true, model: model) { s in
-                            said = Shadow.result(said: s, ja: p.text, readings: p.pairs)
+                            said = ShadowOutcome(text: L("評分中…"))
+                            let wav = mic.lastWav
+                            Task { said = await Shadow.assess(said: s, wav: wav, ja: p.text, readings: p.pairs) }
                         }
                     }
                 }
             }
             if mic.on == "s" { Text(mic.live.isEmpty ? Shadow.listening : L("聽到：\(mic.live)")).font(.footnote).foregroundStyle(.yellow) }
-            else if !said.isEmpty { Text(said).font(.footnote).foregroundStyle(Theme.warn) }
+            else if let o = said { ShadowResultView(o: o, ja: p.text, readings: p.pairs, size: size) }
             else if !mic.err.isEmpty { Text(mic.err).font(.footnote).foregroundStyle(Theme.warn) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
