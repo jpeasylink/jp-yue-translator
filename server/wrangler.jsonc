@@ -26,6 +26,6 @@
     // not on its list, so do not add them: https://www.anthropic.com/legal/supported-regions
     "ALLOWED_COUNTRIES": "JP,TW,MY,SG",
     // phones (short id shown in the App's settings) that may see the whole App's spending
-    "OWNER_DEVICES": ""
+    "OWNER_DEVICES": "WxTcdMDW"
   }
 }
