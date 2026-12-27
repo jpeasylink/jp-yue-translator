@@ -318,7 +318,18 @@ def span_check(lv):
         d = json.load(open(os.path.join(DATA, f), encoding="utf-8"))
         acc = []
         for w in d.get("vocab", []): acc += [w.get("w", ""), str(w.get("ex", ""))]
-        walk(d.get("grammar", []), acc)
+        g = []
+        walk(d.get("grammar", []), g)
+        # only the Japanese lines of a grammar point teach pairs; its notes are Cantonese with Japanese inside
+        def ja(v):
+            if isinstance(v, list): [ja(x) for x in v]
+            elif isinstance(v, dict):
+                for k, x in v.items():
+                    if k == "ja" and isinstance(x, str): acc.append(x)
+                    else: ja(x)
+        ja(d.get("grammar", []))
+        # build 65: grammar notes are Cantonese with Japanese inside too (講嘢用御社[おんしゃ] put おんしゃ over 講嘢用御社)
+        if f.startswith(f"course-{lv}-"): mixed += [(f, t) for t in g]
         walk(d.get("passage", ""), acc)
         for q in d.get("quiz", []) + d.get("items", []):
             acc.append(q.get("audio") or ""); acc += q.get("parts", [])

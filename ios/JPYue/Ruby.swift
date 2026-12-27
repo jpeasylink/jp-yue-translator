@@ -15,6 +15,11 @@ struct RubyText: UIViewRepresentable {
     var tint: [Int: UIColor] = [:]
     var underline: Set<Int> = []
 
+    /// Hiragino Sans: every kanji and kana in Japanese use, in one font
+    static func jaFont(_ size: CGFloat) -> UIFont {
+        UIFont(name: "HiraginoSans-W3", size: size) ?? UIFont.systemFont(ofSize: size)
+    }
+
     /// room on each side for a reading wider than its kanji at the start or end of a line: the label is this much
     /// wider than the view on both sides, and the text is indented by it, so the reading is drawn, not cut off (build 28)
     private var pad: CGFloat { size * 0.75 }
@@ -80,7 +85,14 @@ struct RubyText: UIViewRepresentable {
         ps.tailIndent = -pad
         if !anns.isEmpty { ps.minimumLineHeight = size * 1.9 }
         ps.lineBreakMode = .byWordWrapping
-        let base: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: size), .foregroundColor: color, .paragraphStyle: ps]
+        // build 65: Japanese is set in a Japanese font, marked as Japanese. With the system font, iOS (set to Chinese)
+        // filled each kanji from whichever Chinese font had it: 経 and 営 came from two different fonts, and Core Text
+        // then laid the reading of 経営 out as two pieces with a gap between the kanji. One font for the whole word
+        // keeps it in one piece, and Japanese marks (、。「」) take their Japanese shape and place.
+        let jaFont = Self.jaFont(size)
+        let jaLang = NSAttributedString.Key(kCTLanguageAttributeName as String)
+        var base: [NSAttributedString.Key: Any] = [.font: onlyGiven ? UIFont.systemFont(ofSize: size) : jaFont, .foregroundColor: color, .paragraphStyle: ps]
+        if !onlyGiven { base[jaLang] = "ja" }
         // pieces that must stay together: a kanji run with its reading, a run of Latin letters or digits, or one character
         // each piece also keeps where it starts in the text (UTF-16), for tint and underline
         var units: [(String, String?, Int)] = []
@@ -122,6 +134,9 @@ struct RubyText: UIViewRepresentable {
             let ruby = CTRubyAnnotationCreateWithAttributes(align, .auto, .before, reading as CFString,
                                                             [kCTRubyAnnotationSizeFactorAttributeName: 0.5] as CFDictionary)
             var a = base
+            // a word with a reading is Japanese also inside Cantonese text (MixedText)
+            a[.font] = jaFont
+            a[jaLang] = "ja"
             a[NSAttributedString.Key(kCTRubyAnnotationAttributeName as String)] = ruby
             return NSAttributedString(string: t, attributes: a)
         }

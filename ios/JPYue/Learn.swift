@@ -153,7 +153,7 @@ enum Learn {
     }
 
     #if DEBUG
-    static let stubStart = #"{"reply":{"ja":"こんにちは！今日[きょう]は何[なに]を食[た]べたいですか？","yue":"你好！今日想食咩？"}}"#
+    static var stubStart: String { ProcessInfo.processInfo.environment["LEARN_STUB_START"] ?? #"{"reply":{"ja":"こんにちは！今日[きょう]は何[なに]を食[た]べたいですか？","yue":"你好！今日想食咩？"}}"# }
     static let stubAnswer = #"{"feedback":{"ok":false,"wrong":["すし","食べたいでした"],"fixed":"寿司[すし]が食[た]べたいです。","yue":"「すし」後面要加「が」；想食係「食べたいです」，唔係「食べたいでした」。"},"reply":{"ja":"いいですね！どんな寿司[すし]が好[す]きですか？","yue":"好呀！你鍾意邊種壽司？"}}"#
     static let stubHints = #"{"hints":[{"ja":"マグロが好[す]きです。","yue":"我鍾意吞拿魚。"},{"ja":"サーモンが一番[いちばん]好[す]きです。","yue":"我最鍾意三文魚。"},{"ja":"いろいろ食[た]べたいです。","yue":"我乜都想食吓。"}]}"#
     #endif
