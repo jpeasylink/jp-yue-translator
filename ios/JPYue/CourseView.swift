@@ -212,7 +212,7 @@ struct JaCard: View {
                     }
                 }
             }
-            if mic.on == "s" { Text(mic.live.isEmpty ? Shadow.listening : L("聽到：\(mic.live)")).font(.footnote).foregroundStyle(.yellow) }
+            if mic.on == "s" { Text(Shadow.status(mic)).font(.footnote).foregroundStyle(.yellow) }
             else if let o = said { ShadowResultView(o: o, ja: p.text, readings: p.pairs, size: size) }
             else if !mic.err.isEmpty { Text(mic.err).font(.footnote).foregroundStyle(Theme.warn) }
         }

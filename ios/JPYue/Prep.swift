@@ -207,16 +207,28 @@ final class PrepMic: ObservableObject {
     /// longer ends it (continuous), and it ends on ~1.3 s of quiet in the mic sound after speech started, at 10 s, or
     /// when 「講完」 is tapped. Before, it ended on the recognizer's first final result or on 1.8 s without new text,
     /// which cut 「それは何ですか」 off after 「それ」.
-    func toggle(_ tag: String, locale: String, raw: Bool = false, shadow: Bool = false, model: AppModel, done: @escaping (String) -> Void) {
+    /// build 61: in shadow mode (all Japanese spoken for learning) nothing stops by itself any more — beginners pause
+    /// mid-sentence. The user taps to start and taps again when done; `limit` seconds is only a safety stop.
+    @Published var seconds = 0
+    private(set) var limit = 30
+
+    func toggle(_ tag: String, locale: String, raw: Bool = false, shadow: Bool = false, limit: Int = 30, model: AppModel, done: @escaping (String) -> Void) {
         if on != nil { stop(model); return }
         #if DEBUG
         // simulator test without a mic: launch with SHADOW_STUB="それ" (what it "hears")
         if shadow, let st = ProcessInfo.processInfo.environment["SHADOW_STUB"] {
-            finish = done; live = ""; err = ""; on = tag
+            finish = done; live = ""; err = ""; on = tag; seconds = 0; self.limit = limit
+            // build 61: like the real mic, it keeps going until 「講完」 or the safety limit
+            let begun = Date()
             pause = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 1_500_000_000); self?.live = st
-                try? await Task.sleep(nanoseconds: 1_500_000_000); guard !Task.isCancelled else { return }
-                self?.stop(model)
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 200_000_000)
+                    guard let self, self.on == tag else { return }
+                    let t = Date().timeIntervalSince(begun)
+                    self.seconds = Int(t)
+                    if t > 1.5 { self.live = st }
+                    if t >= Double(limit) { self.stop(model); return }
+                }
             }
             return
         }
@@ -231,6 +243,8 @@ final class PrepMic: ObservableObject {
             live = ""
             err = ""
             lastWav = nil
+            seconds = 0
+            self.limit = limit
             finish = done
             model.speech.capture = shadow && AzureKey.isSet ? PCM16k() : nil
             let begun = Date()
@@ -267,11 +281,10 @@ final class PrepMic: ObservableObject {
                         while !Task.isCancelled {
                             try? await Task.sleep(nanoseconds: 100_000_000)
                             guard let self, self.on == tag else { return }
-                            let now = Date()
-                            let heard = !self.live.isEmpty
-                            if now.timeIntervalSince(begun) > 10
-                                || (a.spoke && heard && now.timeIntervalSince(a.lastSound) > 1.3)
-                                || (!heard && now.timeIntervalSince(begun) > 6 && now.timeIntervalSince(a.lastSound) > 1.3) {
+                            let t = Date().timeIntervalSince(begun)
+                            if Int(t) != self.seconds { self.seconds = Int(t) }
+                            // only the safety limit; the user taps 「講完」 (build 61)
+                            if t >= Double(limit) {
                                 self.stop(model)
                                 return
                             }
@@ -540,7 +553,7 @@ struct PrepView: View {
                     if use { small(L("拎去用")) { model.usePrepared(l); close() } }
             }
             if mic.on == key {
-                Text(mic.live.isEmpty ? Shadow.listening : L("聽到：\(mic.live)")).font(.footnote).foregroundStyle(.yellow)
+                Text(Shadow.status(mic)).font(.footnote).foregroundStyle(.yellow)
             } else if !mic.err.isEmpty, mic.errTag == key, feedback[key] == nil {
                 Text(mic.err).font(.footnote).foregroundStyle(Theme.warn)
             } else if let f = feedback[key] {

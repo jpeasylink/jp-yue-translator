@@ -78,9 +78,13 @@ enum Shadow {
         return feedback(score(said: s, ja: ja, readings: readings)) + "\n" + L("聽到：\(s)")
     }
 
-    static func button(_ on: Bool) -> String { on ? L("講完") : L("跟讀練習") }
+    static func button(_ on: Bool) -> String { on ? L("錄音中・講完撳呢度") : L("跟讀練習") }
     static func icon(_ on: Bool) -> String { on ? "stop.fill" : "mic" }
-    static var listening: String { L("聽緊，講完成句會自動停") }
+    /// build 61: recording goes on until the user taps; show the time and what was heard so far
+    @MainActor static func status(_ mic: PrepMic) -> String {
+        let t = L("錄音中 \(mic.seconds) 秒（最長 \(mic.limit) 秒），講完撳黃色掣")
+        return mic.live.isEmpty ? t : t + "\n" + L("聽到：\(mic.live)")
+    }
 }
 
 // MARK: build 60 — one try, scored by Azure when a key is set, else (or when Azure fails) the old way

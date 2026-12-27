@@ -493,7 +493,7 @@ struct LearnView: View {
                 }
             }
             if mic.on == key {
-                Text(mic.live.isEmpty ? Shadow.listening : L("聽到：\(mic.live)")).font(.footnote).foregroundStyle(.yellow)
+                Text(Shadow.status(mic)).font(.footnote).foregroundStyle(.yellow)
             } else if !mic.err.isEmpty, mic.errTag == key, practice[key] == nil {
                 Text(mic.err).font(.footnote).foregroundStyle(Theme.warn)
             } else if let p = practice[key] {
@@ -510,9 +510,11 @@ struct LearnView: View {
     private var bottomBar: some View {
         VStack(spacing: 8) {
             if mic.on == "answer" {
-                Text(mic.live.isEmpty ? L("聽緊…用日文講") : mic.live)
-                    .font(.title3).foregroundStyle(.yellow)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("錄音中 \(mic.seconds) 秒（最長 \(mic.limit) 秒），講完撳黃色掣")).font(.footnote).foregroundStyle(.yellow)
+                    Text(mic.live.isEmpty ? L("用日文講") : mic.live).font(.title3).foregroundStyle(.yellow)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 8) {
                 TextField(L("或者打日文答…"), text: $typed, axis: .vertical)
@@ -549,12 +551,12 @@ struct LearnView: View {
                     .disabled(lm.busy)
                     Button {
                         model.speaker.stop()
-                        mic.toggle("answer", locale: "ja-JP", raw: true, shadow: true, model: model) { said in
+                        mic.toggle("answer", locale: "ja-JP", raw: true, shadow: true, limit: 60, model: model) { said in
                             if said.isEmpty { lm.msg = L("聽唔到，再試一次（用日文講）。") }
                             else { Task { await lm.answer(said, typed: false, model: model) } }
                         }
                     } label: {
-                        Label(mic.on == "answer" ? L("講完") : L("用日文答"), systemImage: mic.on == "answer" ? "stop.fill" : "mic.fill")
+                        Label(mic.on == "answer" ? L("錄音中・講完撳呢度") : L("用日文答"), systemImage: mic.on == "answer" ? "stop.fill" : "mic.fill")
                             .font(.body.weight(.semibold))
                             .frame(maxWidth: .infinity).frame(height: 50)
                             .background(mic.on == "answer" ? Color.yellow.opacity(0.9) : accent, in: Capsule())

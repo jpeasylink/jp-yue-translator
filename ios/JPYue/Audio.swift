@@ -144,7 +144,7 @@ final class SpeechInput {
                     }
                     if error != nil || (result?.isFinal ?? false) {
                         let quiet = (error as NSError?).map { [1110, 216, 301].contains($0.code) } ?? true
-                        if continuous, quiet, restarts < 30, self.engine.isRunning {
+                        if continuous, quiet, restarts < 300, self.engine.isRunning {
                             restarts += 1
                             kept[l] = self.texts[l] ?? ""
                             var all = box.all
