@@ -32,7 +32,7 @@ struct CourseView: View {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 3) {
                         Text(L("日文課程")).font(.headline)
-                        PageDots(page: 4)
+                        PageDots(page: 3)
                     }
                 }
             }

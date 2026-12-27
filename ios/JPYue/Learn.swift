@@ -305,7 +305,7 @@ struct LearnView: View {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 3) {
                         Text(L("學日文")).font(.headline)
-                        PageDots(page: 3)
+                        PageDots(page: 2)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {

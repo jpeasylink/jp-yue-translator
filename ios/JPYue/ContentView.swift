@@ -34,7 +34,7 @@ struct ContentView: View {
     @State private var showHistory = false
     @Environment(\.scenePhase) private var scenePhase
     /// 0 = translator, 1 = 會話準備; swipe left/right between them (build 22)
-    @State private var page = ProcessInfo.processInfo.environment["COURSE_STUB"] == "1" ? 4 : ProcessInfo.processInfo.environment["LEARN_STUB"] == "1" ? 3 : ProcessInfo.processInfo.environment["PREP_STUB"] == "1" ? 1 : 0
+    @State private var page = ProcessInfo.processInfo.environment["COURSE_STUB"] == "1" ? 3 : ProcessInfo.processInfo.environment["LEARN_STUB"] == "1" ? 2 : ProcessInfo.processInfo.environment["PREP_STUB"] == "1" ? 1 : 0
     /// build 42: the app opens on 主頁 (unless 「開 App 直接去翻譯頁」 is on, or a debug stub picks a page)
     @State private var home = !UserDefaults.standard.bool(forKey: K.openTranslator)
         && !["COURSE_STUB", "LEARN_STUB", "PREP_STUB"].contains { ProcessInfo.processInfo.environment[$0] == "1" }
@@ -86,9 +86,9 @@ struct ContentView: View {
         TabView(selection: $page) {
             translator.tag(0)
             PrepView(visible: page == 1, onClose: goHome, onNext: { go(2) }).tag(1)
-            SubtitleView(visible: !home && page == 2, onBack: goHome, onNext: { go(3) }).tag(2)
-            LearnView(visible: page == 3, onBack: goHome, onNext: { go(4) }).tag(3)
-            CourseView(visible: page == 4, onBack: goHome).tag(4)
+            // build 63: the 字幕 page is gone (Keith: it didn't work well enough)
+            LearnView(visible: page == 2, onBack: goHome, onNext: { go(3) }).tag(2)
+            CourseView(visible: page == 3, onBack: goHome).tag(3)
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
         // the pages stop at the safe area: fill above and below them like before (dark top, my half's colour at the bottom)
@@ -574,7 +574,7 @@ struct SettingsView: View {
                             Text(c.name + (c == .en ? "" : "　" + c.detail)).tag(c)
                         }
                     }
-                } footer: { Text(L("對方一律講日文。翻譯、字幕、會話準備、學日文都會用你揀嘅語言。")) }
+                } footer: { Text(L("對方一律講日文。翻譯、會話準備、學日文都會用你揀嘅語言。")) }
                 Section(L("翻譯")) {
                     Picker(L("翻譯模型"), selection: $modelId) {
                         Text(L("Claude Opus 5.5（最準）")).tag("claude-opus-5-5")
@@ -663,7 +663,7 @@ struct SettingsView: View {
 /// which page is showing: the translator, or 會話準備 (swipe left/right); tap a dot to go there
 struct PageDots: View {
     let page: Int
-    static var names: [String] { [L("翻譯"), L("會話準備"), L("字幕"), L("學日文"), L("日文課程")] }
+    static var names: [String] { [L("翻譯"), L("會話準備"), L("學日文"), L("日文課程")] }
     var body: some View {
         HStack(spacing: 6) {
             ForEach(0..<Self.names.count, id: \.self) { i in

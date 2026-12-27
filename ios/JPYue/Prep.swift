@@ -457,7 +457,7 @@ struct PrepView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button(L("‹ 主頁")) { close() } }
-                ToolbarItem(placement: .topBarTrailing) { Button(L("字幕 ›")) { mic.stop(model); onNext() } }
+                ToolbarItem(placement: .topBarTrailing) { Button(L("學日文 ›")) { mic.stop(model); onNext() } }
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 3) {
                         Text(L("會話準備")).font(.headline)
