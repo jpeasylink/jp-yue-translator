@@ -16,6 +16,8 @@ struct FriendLine: Codable, Identifiable, Equatable {
     var at = Date()
     /// already put into the notes
     var noted = false
+    /// the AI model that wrote it (the friend's lines, from build 68)
+    var model: String? = nil
 }
 
 struct FriendData: Codable, Equatable {
@@ -137,14 +139,14 @@ enum Friend {
         """
     }
 
-    static func ask(_ prompt: String, model: String? = nil, stub: @autoclosure () -> String) async throws -> String {
+    static func ask(_ prompt: String, model: String, stub: @autoclosure () -> String) async throws -> String {
         #if DEBUG
         if stubbed {
             try? await Task.sleep(nanoseconds: 400_000_000)
             return stub()
         }
         #endif
-        return try await Claude.stream(prompt, model: model ?? UserDefaults.standard.str(K.model, "claude-opus-5-5"), effort: "low", onText: { _ in })
+        return try await Claude.stream(prompt, model: model, effort: "low", onText: { _ in })
     }
 
     /// FRIEND_STUB=1 (debug): canned replies, for the simulator
@@ -196,19 +198,19 @@ final class FriendModel: ObservableObject {
     func reply(_ model: AppModel) async {
         guard !busy else { return }
         busy = true; msg = ""
-        let mine = epoch
+        let mine = epoch, ai = ChatModel.current(ChatModel.friendKey, ChatModel.friend)
         defer { busy = false }
         do {
             let prompt = Friend.replyPrompt(data, level: Friend.level)
-            var said = Furigana.parse(try await Friend.ask(prompt, stub: Friend.stubReply(data)))
+            var said = Furigana.parse(try await Friend.ask(prompt, model: ai, stub: Friend.stubReply(data)))
             // no kana at all: not Japanese. Ask once more
             if !said.text.contains(where: Furigana.isKana) {
-                said = Furigana.parse(try await Friend.ask(prompt + "\nIt must be in Japanese.", stub: Friend.stubReply(data)))
+                said = Furigana.parse(try await Friend.ask(prompt + "\nIt must be in Japanese.", model: ai, stub: Friend.stubReply(data)))
             }
             guard !said.text.isEmpty else { throw ClaudeError.http(L("AI 冇回覆，再試一次")) }
             guard mine == epoch else { return }
             // read out at once; readings still missing are filled in while it talks
-            let line = FriendLine(friend: true, ja: said.text, rb: said.pairs)
+            let line = FriendLine(friend: true, ja: said.text, rb: said.pairs, model: ai)
             add(line)
             if active {
                 model.speaker.speak(said.text, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * Friend.level.rateFactor)
@@ -299,6 +301,7 @@ struct FriendView: View {
                 .onChange(of: fm.busy) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
                 .safeAreaInset(edge: .bottom) { if !fm.data.lines.isEmpty { bottomBar } }
             }
+            .safeAreaInset(edge: .top, spacing: 0) { ChatModelBar(key: ChatModel.friendKey, choices: ChatModel.friend) }
             .background(Theme.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -376,6 +379,7 @@ struct FriendView: View {
 
     private func friendBubble(_ l: FriendLine, last: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            ChatModelTag(id: l.model)
             RubyText(text: l.ja, rb: l.rb, size: 21, color: .white)
             Flow(spacing: 6) {
                 chip(L("播放"), icon: "play.fill") { play(l.ja) }

@@ -19,6 +19,8 @@ struct LearnTurn: Identifiable, Equatable {
     var rb: [[String]]? = nil
     var yue = ""
     var feedback: LearnFeedback? = nil
+    /// the AI model that wrote it (tutor lines)
+    var model: String? = nil
 }
 
 // MARK: 程度 (build 52): how hard the tutor talks, N5 to N1 or 進階
@@ -135,6 +137,9 @@ enum Learn {
         """
     }
 
+    /// its own setting, not 「翻譯模型」 (build 68)
+    static var model: String { ChatModel.current(ChatModel.learnKey, ChatModel.learn) }
+
     static func json(_ raw: String) throws -> [String: Any] {
         guard let a = raw.firstIndex(of: "{"), let b = raw.lastIndex(of: "}"),
               let j = try? JSONSerialization.jsonObject(with: Data(raw[a...b].utf8)) as? [String: Any]
@@ -142,14 +147,14 @@ enum Learn {
         return j
     }
 
-    static func ask(_ prompt: String, stub: String) async throws -> String {
+    static func ask(_ prompt: String, model: String = Learn.model, stub: String) async throws -> String {
         #if DEBUG
         if ProcessInfo.processInfo.environment["LEARN_STUB"] == "1" {
             try? await Task.sleep(nanoseconds: 400_000_000)
             return stub
         }
         #endif
-        return try await Claude.stream(prompt, model: UserDefaults.standard.str(K.model, "claude-opus-5-5"), effort: "low", onText: { _ in })
+        return try await Claude.stream(prompt, model: model, effort: "low", onText: { _ in })
     }
 
     #if DEBUG
@@ -178,9 +183,10 @@ final class LearnModel: ObservableObject {
         let t = t.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { msg = L("請先打或者揀個題目。"); return }
         topic = t; turns = []; hints = []
+        let ai = Learn.model
         await run(model) {
-            let j = try Learn.json(try await Learn.ask(Learn.startPrompt(topic: t), stub: Learn.stubStartOrEmpty))
-            try await self.addTutor(j["reply"], model: model)
+            let j = try Learn.json(try await Learn.ask(Learn.startPrompt(topic: t), model: ai, stub: Learn.stubStartOrEmpty))
+            try await self.addTutor(j["reply"], by: ai, model: model)
         }
     }
 
@@ -191,8 +197,9 @@ final class LearnModel: ObservableObject {
         turns.append(LearnTurn(tutor: false, ja: said))
         let idx = turns.count - 1
         hints = []
+        let ai = Learn.model
         await run(model) {
-            let j = try Learn.json(try await Learn.ask(Learn.answerPrompt(topic: self.topic, turns: before, said: said, typed: typed), stub: Learn.stubAnswerOrEmpty))
+            let j = try Learn.json(try await Learn.ask(Learn.answerPrompt(topic: self.topic, turns: before, said: said, typed: typed), model: ai, stub: Learn.stubAnswerOrEmpty))
             if let f = j["feedback"] as? [String: Any] {
                 var fb = LearnFeedback()
                 fb.ok = f["ok"] as? Bool ?? false
@@ -203,7 +210,7 @@ final class LearnModel: ObservableObject {
                 fb.yue = f["yue"] as? String ?? ""
                 if idx < self.turns.count { self.turns[idx].feedback = fb }
             }
-            try await self.addTutor(j["reply"], model: model)
+            try await self.addTutor(j["reply"], by: ai, model: model)
         }
     }
 
@@ -219,10 +226,10 @@ final class LearnModel: ObservableObject {
 
     func reset() { topic = ""; turns = []; hints = []; msg = "" }
 
-    private func addTutor(_ any: Any?, model: AppModel) async throws {
+    private func addTutor(_ any: Any?, by ai: String, model: AppModel) async throws {
         guard let l = Learn.line(any) else { throw ClaudeError.http(L("AI 冇回覆，再試一次")) }
         let rb = await Furigana.complete([(l.ja, l.rb)])[0]
-        turns.append(LearnTurn(tutor: true, ja: l.ja, rb: rb, yue: l.yue))
+        turns.append(LearnTurn(tutor: true, ja: l.ja, rb: rb, yue: l.yue, model: ai))
         model.speaker.speak(l.ja, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * LearnLevel.current.rateFactor)
     }
 
@@ -298,6 +305,7 @@ struct LearnView: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) { ChatModelBar(key: ChatModel.learnKey, choices: ChatModel.learn) }
             .background(Theme.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -412,7 +420,10 @@ struct LearnView: View {
     }
 
     private func tutorBubble(_ t: LearnTurn) -> some View {
-        lineCard(PrepLine(ja: t.ja, readings: t.rb, yue: t.yue), key: t.id.uuidString, practiceIt: false)
+        VStack(alignment: .leading, spacing: 4) {
+            ChatModelTag(id: t.model)
+            lineCard(PrepLine(ja: t.ja, readings: t.rb, yue: t.yue), key: t.id.uuidString, practiceIt: false)
+        }
     }
 
     /// what the mic heard, exactly; the wrong parts in red

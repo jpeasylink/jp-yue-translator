@@ -381,6 +381,7 @@ enum StringTable {
         "機號": ("裝置編號", "Device ID"),
         "今日用量": ("今日用量", "Used today"),
         "到咗上限會自動停，日本時間半夜 12 點重新計。跟讀練習嘅錄音會傳去 Microsoft Azure 評發音。": ("達到上限會自動停止，日本時間午夜 12 點重新計算。跟讀練習的錄音會傳送到 Microsoft Azure 評分發音。", "Stops at the limit and resets at midnight Japan time. Shadowing recordings are sent to Microsoft Azure for scoring."),
+        "AI 模型": ("AI 模型", "AI model"),
         // build 67: 日文朋友
         "再試一次": ("再試一次", "Try again"),
         "日文朋友": ("日文朋友", "Japanese friend"),
