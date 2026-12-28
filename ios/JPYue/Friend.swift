@@ -8,6 +8,16 @@ import SwiftUI
 // - about / talks: short notes the AI makes from the lines (who I am; what we talked about and when). Older lines are
 //   only known through these, so a message costs about the same after a year as on the first day.
 
+/// build 69: help on the screen for one of the friend's lines, in the user's language (the friend itself stays Japanese).
+/// Kept with the line, so it is only paid for once
+struct FriendHelp: Codable, Equatable {
+    /// Me.choice when it was written: another language now means it is made again
+    var lang: String
+    var meaning: String? = nil
+    var grammar: [Point]? = nil
+    struct Point: Codable, Equatable { var ja: String; var why: String }
+}
+
 struct FriendLine: Codable, Identifiable, Equatable {
     var id = UUID()
     var friend: Bool
@@ -18,6 +28,9 @@ struct FriendLine: Codable, Identifiable, Equatable {
     var noted = false
     /// the AI model that wrote it (the friend's lines, from build 68)
     var model: String? = nil
+    var help: FriendHelp? = nil
+    /// the help, if it is in the language in use now
+    var helpNow: FriendHelp? { help?.lang == Me.choice.rawValue ? help : nil }
 }
 
 struct FriendData: Codable, Equatable {
@@ -38,6 +51,8 @@ enum Friend {
     // MARK: level: its own setting, starting from the one in 語音對話練習
 
     static let levelKey = "friendLevel"
+    /// 中文解釋: every new line comes with its meaning (off: tap a line to see just that one)
+    static let meaningKey = "friendShowMeaning"
     static var level: LearnLevel {
         get { UserDefaults.standard.string(forKey: levelKey).flatMap(LearnLevel.init) ?? LearnLevel.current }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: levelKey) }
@@ -139,6 +154,29 @@ enum Friend {
         """
     }
 
+    /// the meaning of a line, or its grammar. Not by the model picked for the chat: a wrong explanation teaches a mistake
+    static let helpModel = "claude-sonnet-5-6"
+
+    private static func helpIntro(_ ja: String, before: String?) -> String {
+        "A \(Me.lang.english) speaker is learning Japanese by chatting with a Japanese-speaking friend.\n"
+            + (before.map { "The line before it (for context only): <before>\($0)</before>\n" } ?? "")
+            + "The friend said:\n<line>\n\(ja)\n</line>\n"
+    }
+    static func meaningPrompt(_ ja: String, before: String?) -> String {
+        helpIntro(ja, before: before) + "Translate the friend's line into \(Me.lang.writing), casual like between friends, with nothing left out. Reply with ONLY the translation."
+    }
+    static func grammarPrompt(_ ja: String, before: String?, level: LearnLevel) -> String {
+        helpIntro(ja, before: before) + """
+        Explain the grammar of the friend's line to the learner, whose level is \(level == .adv ? "above JLPT N1" : "JLPT " + level.rawValue).
+        - 1 to 4 points, in the order they come in the line: the patterns, verb forms, particles, contractions and casual endings that matter most at this level. For a casual or shortened form, say what the full or polite form is.
+        - "ja": the piece exactly as it is in the line, short.
+        - "why": what it does and what it means here, one to three short sentences in \(Me.lang.writing).
+        - Only explain what is really in the line. If it has no grammar worth explaining (a set phrase, a single word), give one point that says how the phrase is used.
+        In every Japanese word or phrase in "ja" and "why", \(Furigana.inlineRule) Never put readings on \(Me.lang.english) words.
+        Reply with ONLY a JSON object: {"points": [{"ja": "...", "why": "..."}]}
+        """
+    }
+
     static func ask(_ prompt: String, model: String, stub: @autoclosure () -> String) async throws -> String {
         #if DEBUG
         if stubbed {
@@ -215,6 +253,7 @@ final class FriendModel: ObservableObject {
             if active {
                 model.speaker.speak(said.text, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * Friend.level.rateFactor)
             }
+            if active { Task { await meaningOfLast() } }
             if !Friend.stubbed {
                 let rb = await Furigana.complete([(said.text, said.pairs)])[0]
                 if let i = data.lines.firstIndex(where: { $0.id == line.id }), data.lines[i].rb != rb { data.lines[i].rb = rb; Friend.save(data) }
@@ -223,6 +262,52 @@ final class FriendModel: ObservableObject {
             if mine == epoch { msg = L("出錯：\(error.localizedDescription)") }
         }
         if data.lines.filter({ !$0.noted }).count >= Friend.noteAt { Task { await note() } }
+    }
+
+    // MARK: help with one line: its meaning, its grammar
+
+    enum Help: String { case meaning, grammar }
+    @Published private(set) var loading: Set<String> = []
+    @Published private(set) var failed: [String: String] = [:]
+    static func key(_ id: UUID, _ h: Help) -> String { h.rawValue + id.uuidString }
+
+    func help(_ h: Help, _ id: UUID) async {
+        let k = Self.key(id, h), lang = Me.choice.rawValue
+        guard !loading.contains(k), let i = data.lines.firstIndex(where: { $0.id == id }) else { return }
+        let l = data.lines[i], before = i > 0 ? data.lines[i - 1].ja : nil
+        guard h == .meaning ? l.helpNow?.meaning == nil : l.helpNow?.grammar == nil else { return }
+        loading.insert(k); failed[k] = nil
+        defer { loading.remove(k) }
+        do {
+            var meaning: String?, grammar: [FriendHelp.Point]?
+            switch h {
+            case .meaning:
+                let t = try await Friend.ask(Friend.meaningPrompt(l.ja, before: before), model: Friend.helpModel, stub: Friend.stubMeaning)
+                guard !t.isEmpty else { throw ClaudeError.http(L("AI 冇回覆，再試一次")) }
+                meaning = t
+            case .grammar:
+                let j = try Learn.json(try await Friend.ask(Friend.grammarPrompt(l.ja, before: before, level: Friend.level), model: Friend.helpModel, stub: Friend.stubGrammar))
+                let ps = (j["points"] as? [[String: Any]] ?? []).compactMap { p -> FriendHelp.Point? in
+                    guard let ja = p["ja"] as? String, let why = p["why"] as? String, !why.isEmpty else { return nil }
+                    return .init(ja: ja, why: why)
+                }
+                guard !ps.isEmpty else { throw ClaudeError.http(L("AI 回覆格式唔啱，再試一次")) }
+                grammar = ps
+            }
+            // the line may have moved or been deleted meanwhile, and the other kind of help may have arrived
+            guard lang == Me.choice.rawValue, let n = data.lines.firstIndex(where: { $0.id == id }) else { return }
+            var now = data.lines[n].helpNow ?? FriendHelp(lang: lang)
+            if let meaning { now.meaning = meaning }
+            if let grammar { now.grammar = grammar }
+            data.lines[n].help = now
+            Friend.save(data)
+        } catch { failed[k] = L("出錯：\(error.localizedDescription)") }
+    }
+
+    /// 中文解釋 is on: the friend's newest line gets its meaning without a tap
+    func meaningOfLast() async {
+        guard UserDefaults.standard.bool(forKey: Friend.meaningKey), let l = data.lines.last(where: { $0.friend }) else { return }
+        await help(.meaning, l.id)
     }
 
     /// put the new lines into the notes. When it fails they stay un-noted: still sent whole, and tried again later
@@ -262,6 +347,8 @@ extension Friend {
             : d.lines.last?.friend == true ? "そういえば、このあいだの旅行[りょこう]、どうだった？"
             : "へえ、いいね！私[わたし]も寿司[すし]の話[はなし]、大好[だいす]き。どこで食[た]べたの？"
     }
+    static let stubMeaning = "嘩，好嘢喎！我都好鍾意傾壽司。你喺邊度食㗎？"
+    static let stubGrammar = #"{"points":[{"ja":"大好[だいす]き","why":"「好[す]き」前面加「大[だい]」，即係「好鍾意」。後面慳咗「だ」，朋友之間講嘢好常見。"},{"ja":"食[た]べたの？","why":"「食[た]べた」係「食[た]べる」嘅過去式。句尾「の？」係朋友之間問嘢嘅語氣，禮貌講法係「食[た]べたんですか」。"}]}"#
     static let stubNotes = #"{"about":["叫 Keith","鍾意食壽司"],"talks":["2026-12-28 傾過食壽司"]}"#
 }
 
@@ -273,6 +360,9 @@ struct FriendView: View {
     @StateObject private var mic = PrepMic()
     @State private var typed = ""
     @State private var showNotes = false
+    @AppStorage(Friend.meaningKey) private var showMeaning = false
+    /// lines whose meaning / grammar was opened by hand (FriendModel.key)
+    @State private var opened: Set<String> = []
     @State private var level = Friend.level
     @FocusState private var typing: Bool
     @Environment(\.scenePhase) private var scenePhase
@@ -298,10 +388,19 @@ struct FriendView: View {
                 .defaultScrollAnchor(fm.data.lines.isEmpty ? .top : .bottom)
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: fm.data.lines.count) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+                .onChange(of: fm.data.lines.last?.help) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
                 .onChange(of: fm.busy) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
                 .safeAreaInset(edge: .bottom) { if !fm.data.lines.isEmpty { bottomBar } }
             }
-            .safeAreaInset(edge: .top, spacing: 0) { ChatModelBar(key: ChatModel.friendKey, choices: ChatModel.friend) }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    ChatModelBar(key: ChatModel.friendKey, choices: ChatModel.friend)
+                    Toggle(L("中文解釋"), isOn: $showMeaning)
+                        .font(.footnote).foregroundStyle(Theme.muted).tint(accent)
+                        .padding(.horizontal, 16).padding(.bottom, 6)
+                        .background(Theme.bg)
+                }
+            }
             .background(Theme.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -320,6 +419,9 @@ struct FriendView: View {
         }
         .sheet(isPresented: $showNotes) { FriendNotesView(fm: fm, level: $level) }
         .onChange(of: level) { _, v in Friend.level = v }
+        .onChange(of: showMeaning) { _, v in
+            if v { Task { await fm.meaningOfLast() } } else { opened = opened.filter { !$0.hasPrefix(FriendModel.Help.meaning.rawValue) } }
+        }
         .onAppear { fm.active = visible }
         .onDisappear { leave() }
         .onChange(of: visible) { _, v in if v { fm.active = true } else { leave() } }
@@ -381,18 +483,57 @@ struct FriendView: View {
         VStack(alignment: .leading, spacing: 6) {
             ChatModelTag(id: l.model)
             RubyText(text: l.ja, rb: l.rb, size: 21, color: .white)
+            if showMeaning || isOpen(.meaning, l), let m = l.helpNow?.meaning {
+                Text(Strs.script(m)).font(.subheadline).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            helpStatus(.meaning, l)
             Flow(spacing: 6) {
                 chip(L("播放"), icon: "play.fill") { play(l.ja) }
                 chip(L("慢速播放"), icon: "tortoise") { play(l.ja, slow: true) }
+                // with the switch on, only lines from before it was on still need a tap
+                if !showMeaning || l.helpNow?.meaning == nil { helpChip(.meaning, L("中文解釋"), "character.bubble", l) }
+                helpChip(.grammar, L("文法"), "text.book.closed", l)
                 if last, !fm.busy {
                     chip(L("講簡單啲"), icon: "questionmark.bubble") { mic.cancel(model); model.speaker.stop(); Task { await fm.say(Friend.simpler, model: model) } }
                 }
             }
+            helpStatus(.grammar, l)
+            if isOpen(.grammar, l), let g = l.helpNow?.grammar { grammarCard(g) }
         }
         .padding(12)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.trailing, 24)
+    }
+
+    private func isOpen(_ h: FriendModel.Help, _ l: FriendLine) -> Bool { opened.contains(FriendModel.key(l.id, h)) }
+
+    /// tap to load and show, tap again to hide
+    private func helpChip(_ h: FriendModel.Help, _ t: String, _ icon: String, _ l: FriendLine) -> some View {
+        let k = FriendModel.key(l.id, h), have = h == .meaning ? l.helpNow?.meaning != nil : l.helpNow?.grammar != nil
+        return CourseChip(t: t, icon: icon, on: opened.contains(k) && have) {
+            if opened.contains(k), have { opened.remove(k) } else { opened.insert(k); Task { await fm.help(h, l.id) } }
+        }
+    }
+
+    @ViewBuilder private func helpStatus(_ h: FriendModel.Help, _ l: FriendLine) -> some View {
+        let k = FriendModel.key(l.id, h)
+        if fm.loading.contains(k) { ProgressView().tint(.white).controlSize(.small) }
+        else if let e = fm.failed[k] { Text(e).font(.footnote).foregroundStyle(Theme.warn) }
+    }
+
+    private func grammarCard(_ g: [FriendHelp.Point]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(g.enumerated()), id: \.offset) { _, p in
+                VStack(alignment: .leading, spacing: 4) {
+                    MixedText(s: p.ja, size: 18, color: UIColor(accent))
+                    MixedText(s: p.why, size: 15)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func myBubble(_ l: FriendLine) -> some View {
