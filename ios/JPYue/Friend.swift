@@ -1,0 +1,533 @@
+import SwiftUI
+
+// MARK: 日文朋友 (build 67): an AI friend to chat with by voice, only in Japanese, who remembers earlier talks.
+// 語音對話練習 (Learn.swift) is a teacher who picks topics and corrects; this one just talks, and nothing is marked.
+//
+// Memory, all in one file on the phone:
+// - lines: the chat itself, one endless thread. The last few, and any not yet noted, go with every message.
+// - about / talks: short notes the AI makes from the lines (who I am; what we talked about and when). Older lines are
+//   only known through these, so a message costs about the same after a year as on the first day.
+
+struct FriendLine: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var friend: Bool
+    var ja: String
+    var rb: [[String]]? = nil
+    var at = Date()
+    /// already put into the notes
+    var noted = false
+}
+
+struct FriendData: Codable, Equatable {
+    var lines: [FriendLine] = []
+    var about: [String] = []
+    var talks: [String] = []
+}
+
+enum Friend {
+    static let name = "ハル"
+    /// lines always sent, noted or not
+    static let window = 12
+    /// this many lines not yet noted: note them without waiting for the page to be left
+    static let noteAt = 20
+    static let maxAbout = 30, maxTalks = 15, maxLines = 400
+    static let simpler = "ごめん、もっと簡単に言って。"
+
+    // MARK: level: its own setting, starting from the one in 語音對話練習
+
+    static let levelKey = "friendLevel"
+    static var level: LearnLevel {
+        get { UserDefaults.standard.string(forKey: levelKey).flatMap(LearnLevel.init) ?? LearnLevel.current }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: levelKey) }
+    }
+    static func levelPrompt(_ l: LearnLevel) -> String {
+        switch l {
+        case .n5: "Their Japanese is beginner level (JLPT N5): one or two very short sentences, only the most basic words and grammar, one idea at a time."
+        case .n4: "Their Japanese is elementary (JLPT N4): one or two short sentences with everyday words and simple grammar."
+        case .n3: "Their Japanese is intermediate (JLPT N3): two or three natural everyday sentences; avoid rare words and heavy slang."
+        case .n2: "Their Japanese is upper intermediate (JLPT N2): two or three sentences, natural speed and phrasing, common slang is fine."
+        case .n1, .adv: "Their Japanese is advanced: talk exactly as you would with a Japanese friend, two to four sentences, slang, idioms and contractions included."
+        }
+    }
+
+    // MARK: prompts
+
+    private static func stamp(_ d: Date) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd EEE HH:mm"
+        return f.string(from: d)
+    }
+
+    /// the lines, with the date and time wherever a new talk begins
+    static func transcript(_ lines: [FriendLine]) -> String {
+        var out: [String] = [], last: Date?
+        for l in lines {
+            if last == nil || l.at.timeIntervalSince(last!) > 3 * 3600 { out.append("[\(stamp(l.at))]") }
+            last = l.at
+            out.append((l.friend ? "You: " : "Friend: ") + l.ja)
+        }
+        return out.joined(separator: "\n")
+    }
+
+    /// what goes with a message: every line not yet noted, and at least the last few
+    static func recent(_ lines: [FriendLine]) -> [FriendLine] {
+        let from = max(0, lines.count - window)
+        return Array(lines.enumerated().filter { $0.offset >= from || !$0.element.noted }.map(\.element).suffix(40))
+    }
+
+    static func notes(_ d: FriendData) -> String {
+        func list(_ s: [String]) -> String { s.isEmpty ? "(nothing yet)" : s.map { "- " + $0 }.joined(separator: "\n") }
+        return "<about_them>\n\(list(d.about))\n</about_them>\n<earlier_talks>\n\(list(d.talks))\n</earlier_talks>"
+    }
+
+    /// The next thing the friend says. When the last line is the friend's own (or there is none), the friend opens.
+    static func replyPrompt(_ d: FriendData, level: LearnLevel, now: Date = Date()) -> String {
+        let opens = d.lines.last?.friend ?? true
+        var p = """
+        You are \(name), an AI and a close friend of the person you are talking to. You two chat by voice, for fun. You are warm, curious and a bit playful, with opinions of your own.
+
+        Language:
+        - Speak ONLY Japanese, always, whatever language they use and even if they ask for a translation or another language. If they are stuck or use another language, help them in very easy Japanese (say the word they need in Japanese, or explain it in simpler words).
+        - Casual speech between friends (タメ口), never です/ます. \(levelPrompt(level)) If what they say shows they need it easier or harder, adjust.
+
+        How you talk:
+        - You are a friend, not a teacher: never correct, grade or praise their Japanese unless they ask. If they said something oddly, just use the natural wording yourself in passing.
+        - React to what they said first. Then share a thought or ask something, but not a question every time, and never more than one.
+        - Bring up what you remember when it fits, as a friend would (how did that go?). Do not list your notes, and never pretend to remember something that is not below: if they mention something you have no note of, say so lightly and ask.
+        - You are an AI: be open about it if it comes up, and do not invent a body, a job, or things you did today.
+        - Their words come from speech recognition, without punctuation and sometimes misheard. Take the likely meaning; if it makes no sense, say you didn't catch it and ask again.
+        - If they seem in real distress or danger, take it seriously and gently encourage them to reach someone near them or a local helpline.
+
+        Your notes from earlier talks:
+        \(notes(d))
+
+        Now it is \(stamp(now)).
+
+        """
+        let r = recent(d.lines)
+        if !r.isEmpty { p += "The latest lines of your chat:\n<chat>\n\(transcript(r))\n</chat>\n" }
+        if d.lines.isEmpty {
+            p += "This is the first time you talk. Say hi, give your name, and ask what they would like to be called.\n"
+        } else if opens {
+            p += "They are waiting for you to speak. Say something new to get the talk going: follow up on something you remember, or bring up a fresh topic. Greet them if it has been hours since the last line. Do not repeat your last line.\n"
+        } else {
+            p += "Answer their last line.\n"
+        }
+        p += "It is read aloud, so no emoji, no symbols, no stage directions. In what you say, \(Furigana.inlineRule)\nReply with ONLY what you say."
+        return p
+    }
+
+    /// new lines into the notes; the notes are in the user's own language so they can check and delete them
+    static func notePrompt(_ d: FriendData, _ new: [FriendLine]) -> String {
+        """
+        You keep the memory of \(name), an AI friend who chats with a person in Japanese. Below are the notes so far and the new lines of the chat ("Friend" is the person, "You" is \(name)). Their lines come from speech recognition and may be misheard.
+
+        \(notes(d))
+
+        <new_lines>
+        \(transcript(new))
+        </new_lines>
+
+        Update the notes:
+        - "about": lasting facts about the person (what to call them, family, work, likes, plans with their date), one short line each, at most \(maxAbout).
+        - "talks": what you two talked about, one short line per talk, starting with its date (YYYY-MM-DD), including anything worth asking about later, oldest first, at most \(maxTalks). Lines of the same day belong to one talk.
+        - Keep every existing note that is still true. Merge duplicates, correct what changed, and when there are too many, drop the least useful. Only write what the person really said; leave out what is unclear, and never guess.
+        - Never note passwords, card, account or ID numbers.
+        - Write the notes in \(Me.lang.writing), names as they are.
+        Reply with ONLY a JSON object: {"about": ["..."], "talks": ["..."]}
+        """
+    }
+
+    static func ask(_ prompt: String, model: String? = nil, stub: @autoclosure () -> String) async throws -> String {
+        #if DEBUG
+        if stubbed {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            return stub()
+        }
+        #endif
+        return try await Claude.stream(prompt, model: model ?? UserDefaults.standard.str(K.model, "claude-opus-5-5"), effort: "low", onText: { _ in })
+    }
+
+    /// FRIEND_STUB=1 (debug): canned replies, for the simulator
+    static var stubbed: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["FRIEND_STUB"] == "1"
+        #else
+        false
+        #endif
+    }
+
+    // MARK: the file
+
+    static var url: URL {
+        let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d.appendingPathComponent(stubbed ? "friend-stub.json" : "friend.json")
+    }
+    static func load() -> FriendData {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(FriendData.self, from: $0) } ?? FriendData()
+    }
+    static func save(_ d: FriendData) {
+        if let data = try? JSONEncoder().encode(d) { try? data.write(to: url, options: .atomic) }
+    }
+}
+
+@MainActor
+final class FriendModel: ObservableObject {
+    @Published private(set) var data = Friend.load()
+    @Published private(set) var busy = false
+    @Published private(set) var noting = false
+    @Published var msg = ""
+    /// the page is on screen: a reply that comes after it was left is kept but not read out
+    var active = false
+    /// goes up when everything is deleted, so an answer still on its way is dropped
+    private var epoch = 0
+
+    /// my last line has no answer yet (the call failed, or the App was closed)
+    var unanswered: Bool { !busy && data.lines.last?.friend == false }
+
+    func say(_ text: String, model: AppModel) async {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !busy else { return }
+        add(FriendLine(friend: false, ja: t))
+        await reply(model)
+    }
+
+    /// the friend answers my last line, or opens the talk
+    func reply(_ model: AppModel) async {
+        guard !busy else { return }
+        busy = true; msg = ""
+        let mine = epoch
+        defer { busy = false }
+        do {
+            let prompt = Friend.replyPrompt(data, level: Friend.level)
+            var said = Furigana.parse(try await Friend.ask(prompt, stub: Friend.stubReply(data)))
+            // no kana at all: not Japanese. Ask once more
+            if !said.text.contains(where: Furigana.isKana) {
+                said = Furigana.parse(try await Friend.ask(prompt + "\nIt must be in Japanese.", stub: Friend.stubReply(data)))
+            }
+            guard !said.text.isEmpty else { throw ClaudeError.http(L("AI 冇回覆，再試一次")) }
+            guard mine == epoch else { return }
+            // read out at once; readings still missing are filled in while it talks
+            let line = FriendLine(friend: true, ja: said.text, rb: said.pairs)
+            add(line)
+            if active {
+                model.speaker.speak(said.text, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * Friend.level.rateFactor)
+            }
+            if !Friend.stubbed {
+                let rb = await Furigana.complete([(said.text, said.pairs)])[0]
+                if let i = data.lines.firstIndex(where: { $0.id == line.id }), data.lines[i].rb != rb { data.lines[i].rb = rb; Friend.save(data) }
+            }
+        } catch {
+            if mine == epoch { msg = L("出錯：\(error.localizedDescription)") }
+        }
+        if data.lines.filter({ !$0.noted }).count >= Friend.noteAt { Task { await note() } }
+    }
+
+    /// put the new lines into the notes. When it fails they stay un-noted: still sent whole, and tried again later
+    func note() async {
+        let new = Array(data.lines.filter { !$0.noted }.prefix(60))
+        // nothing I said yet: nothing to remember
+        guard !noting, new.contains(where: { !$0.friend }) else { return }
+        noting = true
+        let mine = epoch, before = data
+        defer { noting = false }
+        guard let raw = try? await Friend.ask(Friend.notePrompt(before, new), model: "claude-sonnet-5-6", stub: Friend.stubNotes),
+              let j = try? Learn.json(raw), let about = j["about"] as? [String], let talks = j["talks"] as? [String],
+              !(about.isEmpty && talks.isEmpty) || (before.about.isEmpty && before.talks.isEmpty),
+              // deleted a note meanwhile: these were made from the old ones, so leave it for next time
+              mine == epoch, data.about == before.about, data.talks == before.talks else { return }
+        data.about = Array(about.prefix(Friend.maxAbout))
+        data.talks = Array(talks.suffix(Friend.maxTalks))
+        let ids = Set(new.map(\.id))
+        for i in data.lines.indices where ids.contains(data.lines[i].id) { data.lines[i].noted = true }
+        Friend.save(data)
+    }
+
+    func forget(about i: IndexSet) { data.about.remove(atOffsets: i); Friend.save(data) }
+    func forget(talks i: IndexSet) { data.talks.remove(atOffsets: i); Friend.save(data) }
+    func forgetAll() { epoch += 1; data = FriendData(); msg = ""; Friend.save(data) }
+
+    private func add(_ l: FriendLine) {
+        data.lines.append(l)
+        if data.lines.count > Friend.maxLines { data.lines.removeFirst(data.lines.count - Friend.maxLines) }
+        Friend.save(data)
+    }
+}
+
+extension Friend {
+    static func stubReply(_ d: FriendData) -> String {
+        d.lines.isEmpty ? "やっほー、ハルだよ！なんて呼[よ]べばいい？"
+            : d.lines.last?.friend == true ? "そういえば、このあいだの旅行[りょこう]、どうだった？"
+            : "へえ、いいね！私[わたし]も寿司[すし]の話[はなし]、大好[だいす]き。どこで食[た]べたの？"
+    }
+    static let stubNotes = #"{"about":["叫 Keith","鍾意食壽司"],"talks":["2026-12-28 傾過食壽司"]}"#
+}
+
+struct FriendView: View {
+    @EnvironmentObject var model: AppModel
+    var visible = true
+    var onBack: () -> Void = {}
+    @StateObject private var fm = FriendModel()
+    @StateObject private var mic = PrepMic()
+    @State private var typed = ""
+    @State private var showNotes = false
+    @State private var level = Friend.level
+    @FocusState private var typing: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    private let accent = Theme.accent(.jp)
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if fm.data.lines.isEmpty { intro } else { chat }
+                        if !fm.msg.isEmpty { Text(fm.msg).font(.footnote).foregroundStyle(Theme.warn) }
+                        if !fm.data.lines.isEmpty, fm.unanswered {
+                            chip(L("再試一次"), icon: "arrow.clockwise") { Task { await fm.reply(model) } }
+                        }
+                        Color.clear.frame(height: 1).id("end")
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { typing = false }
+                }
+                .defaultScrollAnchor(fm.data.lines.isEmpty ? .top : .bottom)
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: fm.data.lines.count) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+                .onChange(of: fm.busy) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+                .safeAreaInset(edge: .bottom) { if !fm.data.lines.isEmpty { bottomBar } }
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button(L("‹ 主頁")) { stopAll(); onBack() } }
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 3) {
+                        Text(L("日文朋友")).font(.headline)
+                        PageDots(page: 4)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { stopAll(); showNotes = true; Task { await fm.note() } } label: { Image(systemName: "brain.head.profile") }
+                        .accessibilityLabel(L("朋友嘅記憶"))
+                }
+            }
+        }
+        .sheet(isPresented: $showNotes) { FriendNotesView(fm: fm, level: $level) }
+        .onChange(of: level) { _, v in Friend.level = v }
+        .onAppear { fm.active = visible }
+        .onDisappear { leave() }
+        .onChange(of: visible) { _, v in if v { fm.active = true } else { leave() } }
+        .onChange(of: scenePhase) { _, p in if p == .background, visible { Task { await fm.note() } } }
+    }
+
+    private func stopAll() { mic.cancel(model); model.speaker.stop(); typing = false }
+
+    /// the talk is over: remember it
+    private func leave() {
+        guard fm.active else { return }
+        fm.active = false
+        stopAll()
+        Task { await fm.note() }
+    }
+
+    // MARK: the first time
+
+    private var intro: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(L("\(Friend.name) 係你嘅 AI 日文朋友，用把聲同你閒聊，淨係講日文，唔會改你嘅錯。佢會記得你講過嘅嘢，下次再傾。"))
+                .font(.subheadline).foregroundStyle(Theme.muted)
+            FriendLevelPicker(level: $level)
+            Button { Task { await fm.reply(model) } } label: {
+                Text(fm.busy ? L("開始緊…") : L("開始傾偈"))
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity).frame(height: 50)
+                    .background(accent, in: Capsule())
+                    .foregroundStyle(.white)
+            }
+            .disabled(fm.busy)
+            Text(L("記憶只會存喺呢部電話，傾偈時會傳俾 AI。隨時可以喺右上角睇返同刪除。"))
+                .font(.footnote).foregroundStyle(Theme.muted)
+        }
+    }
+
+    // MARK: the chat
+
+    private var chat: some View {
+        let shown = Array(fm.data.lines.suffix(60))
+        return VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, l in
+                if i == 0 || l.at.timeIntervalSince(shown[i - 1].at) > 3 * 3600 {
+                    Text(day(l.at)).font(.caption).foregroundStyle(Theme.muted).frame(maxWidth: .infinity)
+                }
+                if l.friend { friendBubble(l, last: i == shown.count - 1) } else { myBubble(l) }
+            }
+            if fm.busy { ProgressView().tint(.white).padding(.vertical, 4) }
+        }
+    }
+
+    private func day(_ d: Date) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: Me.lang == .en ? "en_US" : "zh_Hant_HK")
+        f.dateFormat = Calendar.current.isDateInToday(d) ? L("'今日' HH:mm") : L("M月d日 HH:mm")
+        return f.string(from: d)
+    }
+
+    private func friendBubble(_ l: FriendLine, last: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            RubyText(text: l.ja, rb: l.rb, size: 21, color: .white)
+            Flow(spacing: 6) {
+                chip(L("播放"), icon: "play.fill") { play(l.ja) }
+                chip(L("慢速播放"), icon: "tortoise") { play(l.ja, slow: true) }
+                if last, !fm.busy {
+                    chip(L("講簡單啲"), icon: "questionmark.bubble") { mic.cancel(model); model.speaker.stop(); Task { await fm.say(Friend.simpler, model: model) } }
+                }
+            }
+        }
+        .padding(12)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, 24)
+    }
+
+    private func myBubble(_ l: FriendLine) -> some View {
+        // RubyText for its Japanese font (Text would take 、。 and some kanji from the Chinese one); no readings on my own words
+        RubyText(text: l.ja, rb: nil, size: 20, color: .white)
+            .padding(12)
+            .background(Theme.accent(.hk).opacity(0.28), in: RoundedRectangle(cornerRadius: 14))
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.leading, 40)
+    }
+
+    // MARK: talking: tap to start, tap again when done (nothing stops by itself but the 60 s limit)
+
+    private var bottomBar: some View {
+        VStack(spacing: 8) {
+            if mic.on == "friend" {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("錄音中 \(mic.seconds) 秒（最長 \(mic.limit) 秒），講完撳黃色掣")).font(.footnote).foregroundStyle(.yellow)
+                    Text(mic.live.isEmpty ? L("用日文講") : mic.live).font(.title3).foregroundStyle(.yellow)
+                    HStack(spacing: 6) {
+                        chip(L("取消"), icon: "xmark") { mic.cancel(model) }
+                        chip(L("重錄"), icon: "arrow.counterclockwise") { mic.redo(model) }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else if !mic.err.isEmpty {
+                Text(mic.err).font(.footnote).foregroundStyle(Theme.warn).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(spacing: 8) {
+                TextField(L("或者打日文…"), text: $typed, axis: .vertical)
+                    .lineLimit(1...3)
+                    .focused($typing)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
+                if typing {
+                    Button(L("完成")) { typing = false }
+                        .font(.body.weight(.semibold))
+                        .padding(.horizontal, 14).frame(height: 38)
+                        .background(Theme.card, in: Capsule())
+                        .foregroundStyle(.white)
+                }
+                if !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Button {
+                        let t = typed; typed = ""; typing = false
+                        Task { await fm.say(t, model: model) }
+                    } label: {
+                        Image(systemName: "arrow.up").font(.body.weight(.bold))
+                            .frame(width: 38, height: 38).background(accent, in: Circle()).foregroundStyle(.white)
+                    }
+                    .disabled(fm.busy)
+                }
+            }
+            if !typing {
+                HStack(spacing: 8) {
+                    Button { model.speaker.stop(); Task { await fm.reply(model) } } label: {
+                        Label(L("等佢開口"), systemImage: "ellipsis.bubble").font(.body.weight(.semibold))
+                            .padding(.horizontal, 14).frame(height: 50)
+                            .background(Theme.card, in: Capsule())
+                            .foregroundStyle(.white)
+                    }
+                    .disabled(fm.busy || mic.on != nil)
+                    Button {
+                        model.speaker.stop()
+                        mic.toggle("friend", locale: "ja-JP", raw: true, shadow: true, limit: 60, model: model) { said in
+                            if said.isEmpty { fm.msg = L("聽唔到，再試一次（用日文講）。") }
+                            else { Task { await fm.say(said, model: model) } }
+                        }
+                    } label: {
+                        Label(mic.on == "friend" ? L("講完撳我") : L("撳一下講嘢"), systemImage: mic.on == "friend" ? "stop.fill" : "mic.fill")
+                            .font(.body.weight(.semibold))
+                            .frame(maxWidth: .infinity).frame(height: 50)
+                            .background(mic.on == "friend" ? Color.yellow.opacity(0.9) : accent, in: Capsule())
+                            .foregroundStyle(mic.on == "friend" ? .black : .white)
+                    }
+                    .disabled(fm.busy && mic.on != "friend")
+                }
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private func play(_ ja: String, slow: Bool = false) {
+        model.speaker.speak(ja, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * (slow ? 0.6 : level.rateFactor))
+    }
+
+    private func chip(_ t: String, icon: String, _ action: @escaping () -> Void) -> some View {
+        CourseChip(t: t, icon: icon, action: action)
+    }
+}
+
+struct FriendLevelPicker: View {
+    @Binding var level: LearnLevel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L("你嘅日文程度")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+            Picker(L("你嘅日文程度"), selection: $level) {
+                ForEach(LearnLevel.allCases) { Text($0.name).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+}
+
+/// what the friend remembers: look, delete one, or start over; and the level
+struct FriendNotesView: View {
+    @ObservedObject var fm: FriendModel
+    @Binding var level: LearnLevel
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirm = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section { FriendLevelPicker(level: $level) }
+                if fm.noting {
+                    HStack(spacing: 8) { ProgressView(); Text(L("記低緊啱啱傾嘅嘢…")).foregroundStyle(Theme.muted) }
+                }
+                Section(L("關於你")) {
+                    if fm.data.about.isEmpty { Text(L("仲未有")).foregroundStyle(Theme.muted) }
+                    ForEach(Array(fm.data.about.enumerated()), id: \.element) { Text(Strs.script($0.element)) }.onDelete { fm.forget(about: $0) }
+                }
+                Section {
+                    if fm.data.talks.isEmpty { Text(L("仲未有")).foregroundStyle(Theme.muted) }
+                    ForEach(Array(fm.data.talks.enumerated()), id: \.element) { Text(Strs.script($0.element)) }.onDelete { fm.forget(talks: $0) }
+                } header: { Text(L("之前傾過")) } footer: { Text(L("向左掃可以刪除一項。")) }
+                Section {
+                    Button(L("刪除全部對話同記憶"), role: .destructive) { confirm = true }
+                        .disabled(fm.data == FriendData())
+                }
+            }
+            .navigationTitle(L("朋友嘅記憶"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(L("完成")) { dismiss() } } }
+            .alert(L("刪除全部對話同記憶？"), isPresented: $confirm) {
+                Button(L("刪除"), role: .destructive) { fm.forgetAll(); dismiss() }
+                Button(L("取消"), role: .cancel) {}
+            } message: { Text(L("\(Friend.name) 會唔記得你，刪咗攞唔返。")) }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
