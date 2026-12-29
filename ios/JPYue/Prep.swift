@@ -560,7 +560,7 @@ struct PrepView: View {
                 Text(tag).font(.caption2.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Theme.accent(.jp).opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
             }
-            RubyText(text: l.ja, rb: l.readings, size: 21, color: .white)
+            JaText(text: l.ja, rb: l.readings, size: 21)
             if !l.yue.isEmpty { Text(Strs.script(l.yue)).font(.subheadline).foregroundStyle(Theme.muted) }
             // wraps onto a second line instead of scrolling sideways, so a swipe always turns the page
             Flow(spacing: 6) {

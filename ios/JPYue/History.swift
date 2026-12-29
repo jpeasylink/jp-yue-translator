@@ -179,7 +179,7 @@ struct ConvoDetail: View {
     /// Japanese with furigana (like on the translator page); other languages as plain text
     @ViewBuilder private func jaOr(_ text: String, isJa: Bool, _ m: Msg, size: CGFloat, white: CGFloat) -> some View {
         if isJa {
-            RubyText(text: text, rb: m.rb ?? [], size: size, color: UIColor(white: white, alpha: 1))
+            JaText(text: text, rb: m.rb ?? [], size: size, color: UIColor(white: white, alpha: 1))
         } else {
             Text(text).font(.system(size: size)).foregroundStyle(Color(white: white))
         }

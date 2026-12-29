@@ -14,6 +14,8 @@ struct RubyText: UIViewRepresentable {
     /// build 60 (跟讀 scored by Azure): colour of the character at a UTF-16 offset, and characters underlined
     var tint: [Int: UIColor] = [:]
     var underline: Set<Int> = []
+    /// build 71: called with the UTF-16 offset of the character tapped
+    var onTap: ((Int) -> Void)? = nil
 
     /// Hiragino Sans: every kanji and kana in Japanese use, in one font
     static func jaFont(_ size: CGFloat) -> UIFont {
@@ -27,6 +29,18 @@ struct RubyText: UIViewRepresentable {
     final class Box: UIView {
         let label = UILabel()
         var pad: CGFloat = 0
+        /// the lines as drawn, and where each starts in the text
+        var lines: [(NSAttributedString, Int)] = []
+        var onTap: ((Int) -> Void)?
+        lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        @objc private func tapped(_ g: UITapGestureRecognizer) {
+            guard !lines.isEmpty, bounds.height > 0 else { return }
+            let p = g.location(in: self)
+            let (s, start) = lines[max(0, min(lines.count - 1, Int(p.y / (bounds.height / CGFloat(lines.count)))))]
+            let l = CTLineCreateWithAttributedString(s)
+            guard p.x >= 0, let i = (0..<s.length).first(where: { p.x < CTLineGetOffsetForStringIndex(l, $0 + 1, nil) }) else { return }
+            onTap?(start + i)
+        }
         override func layoutSubviews() {
             super.layoutSubviews()
             label.frame = bounds.insetBy(dx: -pad, dy: 0)
@@ -50,8 +64,11 @@ struct RubyText: UIViewRepresentable {
 
     func updateUIView(_ b: Box, context: Context) {
         b.pad = pad
+        b.onTap = onTap
+        if onTap != nil, b.tap.view == nil { b.addGestureRecognizer(b.tap) }
+        b.tap.isEnabled = onTap != nil
         let w = context.coordinator.width
-        b.label.attributedText = attributed(width: w > 0 ? w : nil)
+        b.label.attributedText = attributed(width: w > 0 ? w : nil, b)
         b.setNeedsLayout()
     }
 
@@ -59,7 +76,7 @@ struct RubyText: UIViewRepresentable {
         // asked for its natural size (a tile in a wrapping row, build 40): one line, as wide as the text
         if proposal.width == nil {
             uiView.pad = pad
-            uiView.label.attributedText = attributed(width: nil)
+            uiView.label.attributedText = attributed(width: nil, uiView)
             let s = uiView.label.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
             let w = max(1, ceil(s.width) - pad + 2)
             context.coordinator.width = w
@@ -68,7 +85,7 @@ struct RubyText: UIViewRepresentable {
         let w = proposal.width ?? 320
         context.coordinator.width = w
         uiView.pad = pad
-        uiView.label.attributedText = attributed(width: w)
+        uiView.label.attributedText = attributed(width: w, uiView)
         let s = uiView.label.sizeThatFits(CGSize(width: w + 2 * pad, height: .greatestFiniteMagnitude))
         return CGSize(width: w, height: ceil(s.height))
     }
@@ -76,7 +93,7 @@ struct RubyText: UIViewRepresentable {
     /// The lines are broken here, not by the label (build 27): the label would break a line in the middle of
     /// a word with a reading (買取|価格) and then draw no reading over it at all.
     /// A word with a reading is never split; it moves to the next line whole.
-    private func attributed(width: CGFloat?) -> NSAttributedString {
+    private func attributed(width: CGFloat?, _ box: Box) -> NSAttributedString {
         let anns = onlyGiven ? Furigana.placed(text, rb) : Furigana.annotations(text, rb)
         // taller lines leave room above each line for the readings
         let ps = NSMutableParagraphStyle()
@@ -164,11 +181,13 @@ struct RubyText: UIViewRepresentable {
             lines[lines.count - 1].append(u)
         }
         let out = NSMutableAttributedString()
+        box.lines = []
         for (n, line) in lines.enumerated() {
+            let one = NSMutableAttributedString()
+            for (t, r, o) in line { one.append(piece(t, r, o)) }
+            box.lines.append((one, line.first?.2 ?? 0))
             if n > 0 { out.append(NSAttributedString(string: hard[n - 1] ? "\n" : "\u{2028}", attributes: base)) }
-            for (t, r, o) in line {
-                out.append(piece(t, r, o))
-            }
+            out.append(one)
         }
         return out
     }

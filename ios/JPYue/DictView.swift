@@ -10,12 +10,14 @@ struct DictView: View {
     @State private var searched = ""
     @State private var focused = false
     @State private var path = NavigationPath()
+    @State private var saved: [DictEntry] = []
+    @StateObject private var cm = CourseModel()
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    if q.isEmpty { hints }
+                    if q.isEmpty { hints; savedList }
                     else if found.isEmpty && searched == q {
                         Text(L("搵唔到「\(q)」。字典只可以查單字，整句請用「翻譯」。")).font(.subheadline).foregroundStyle(Theme.muted).padding(.top, 20)
                     }
@@ -39,7 +41,9 @@ struct DictView: View {
                 }
             }
             .navigationDestination(for: DictEntry.self) { DictEntryView(entry: $0) }
-            .navigationDestination(for: String.self) { _ in DictAboutView() }
+            .navigationDestination(for: String.self) { s in
+                if s == "review" { ReviewView(cm: cm) } else { DictAboutView() }
+            }
         }
         .task(id: q) {
             // a short wait, so fast typing doesn't look up every letter
@@ -50,7 +54,9 @@ struct DictView: View {
             found = r
             searched = q
         }
-        .onAppear { if q.isEmpty { focused = true } }
+        .task(id: cm.cards.count) { saved = await DictDB.shared.entries(DictSaved.ids(cm.cards)) }
+        // with saved words the page opens on them, not on the keyboard
+        .onAppear { if q.isEmpty, DictSaved.ids(cm.cards).isEmpty { focused = true } }
     }
 
     private var box: some View {
@@ -73,20 +79,41 @@ struct DictView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L("查字唔使上網，亦唔使用 AI。"))
             Text(L("可以打漢字、假名、羅馬字（taberu），或者用中文、英文意思搵日文。變咗形嘅動詞同形容詞（食べました）都查到。"))
+            Text(L("喺翻譯、日文朋友、日文課程入面，撳日文句子嘅任何一個詞都可以即刻查。"))
         }
         .font(.subheadline).foregroundStyle(Theme.muted).padding(.top, 8)
+    }
+
+    @ViewBuilder private var savedList: some View {
+        if !cm.cards.isEmpty {
+            NavigationLink(value: "review") {
+                HStack {
+                    Label(L("溫習"), systemImage: "rectangle.stack").font(.headline)
+                    Spacer()
+                    let n = cm.dueCards.count
+                    Text(n == 0 ? L("今日已完成溫習（共 \(cm.cards.count) 張卡）") : L("今日要溫 \(n) 張"))
+                        .font(.subheadline).foregroundStyle(n > 0 ? Theme.warn : Theme.muted)
+                }
+                .padding(14).background(Theme.card, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(.white)
+            }
+            .padding(.top, 8)
+        }
+        section(L("已收藏嘅生字"), saved)
     }
 
     @ViewBuilder private func section(_ title: String, _ es: [DictEntry]) -> some View {
         if !es.isEmpty {
             Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted).padding(.top, 6)
             ForEach(es) { e in
-                NavigationLink(value: e) { row(e) }.buttonStyle(.plain)
+                NavigationLink(value: e) { DictRow(e: e) }.buttonStyle(.plain)
             }
         }
     }
+}
 
-    private func row(_ e: DictEntry) -> some View {
+struct DictRow: View {
+    let e: DictEntry
+    var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(e.title).font(Font(RubyText.jaFont(20))).foregroundStyle(.white)
@@ -115,6 +142,10 @@ struct DictTag: View {
 struct DictEntryView: View {
     @EnvironmentObject var model: AppModel
     let entry: DictEntry
+    /// other words it could be, when it was tapped in a sentence
+    var others: [DictEntry] = []
+    @State private var card: SRSCard?
+    @State private var askRemove = false
 
     var body: some View {
         ScrollView {
@@ -130,12 +161,20 @@ struct DictEntryView: View {
                         // the kana, so a word with several readings is read the way it is shown
                         CourseChip(t: L("播放"), icon: "play.fill") { model.speaker.speak(entry.reading, side: .jp, lang: .ja) }
                         CourseChip(t: L("複製"), icon: "doc.on.doc") { UIPasteboard.general.string = entry.title }
-                        if entry.common { DictTag(t: L("常用")) }
+                        CourseChip(t: card == nil ? L("收藏") : L("已收藏"), icon: card == nil ? "star" : "star.fill", on: card != nil) {
+                            if let c = card, c.reps > 0 { askRemove = true } else { card = DictSaved.toggle(entry) }
+                        }
                     }
+                    if entry.common { DictTag(t: L("常用")) }
                 }
                 ForEach(Array(entry.senses.enumerated()), id: \.offset) { n, s in sense(n + 1, s) }
                 if Me.lang != .en, entry.senses.contains(where: { $0.zh == nil }) {
                     Text(L("未有中文解釋嘅意思會顯示英文。")).font(.footnote).foregroundStyle(Theme.muted)
+                }
+                if let c = Conjugate.table(entry) { ConjugationView(table: c) }
+                if !others.isEmpty {
+                    Text(L("亦可能係")).font(.headline).padding(.top, 6)
+                    ForEach(others) { e in NavigationLink(value: e) { DictRow(e: e) }.buttonStyle(.plain) }
                 }
             }
             .padding(16)
@@ -144,7 +183,11 @@ struct DictEntryView: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { card = DictSaved.card(entry) }
         .onDisappear { model.speaker.stop() }
+        .confirmationDialog(L("取消收藏？呢個詞嘅溫習進度會一齊刪除。"), isPresented: $askRemove, titleVisibility: .visible) {
+            Button(L("取消收藏"), role: .destructive) { card = DictSaved.toggle(entry) }
+        }
     }
 
     private func sense(_ n: Int, _ s: DictSense) -> some View {
@@ -251,6 +294,109 @@ enum DictLabel {
         case "male": return L("男性用語")
         case "fem": return L("女性用語")
         default: return nil
+        }
+    }
+}
+
+// MARK: saved words (build 71): review cards in the course's 溫習, id "d:<entry>"
+
+@MainActor
+enum DictSaved {
+    static let changed = Notification.Name("dictSavedChanged")
+    /// newest first
+    static func ids(_ cards: [SRSCard]) -> [Int] { cards.reversed().compactMap { $0.id.hasPrefix("d:") ? Int($0.id.dropFirst(2)) : nil } }
+    static func card(_ e: DictEntry) -> SRSCard? { read().first { $0.id == "d:\(e.id)" } }
+    private static func read() -> [SRSCard] { CourseStore.read("srs.json", [SRSCard].self) ?? [] }
+
+    /// save the word, or take it out again; returns its card when it is saved
+    static func toggle(_ e: DictEntry) -> SRSCard? {
+        var cards = read()
+        var new: SRSCard?
+        if let i = cards.firstIndex(where: { $0.id == "d:\(e.id)" }) { cards.remove(at: i) }
+        else {
+            let front = e.kana ? e.reading : Furigana.split(e.word, e.reading).map { $0.0 + ($0.1.map { "[\($0)]" } ?? "") }.joined()
+            new = SRSCard(id: "d:\(e.id)", lesson: "", front: front, back: e.senses.prefix(3).map(\.text).joined(separator: "\n"))
+            cards.append(new!)
+        }
+        CourseStore.write(cards, "srs.json")
+        NotificationCenter.default.post(name: changed, object: nil)
+        return new
+    }
+}
+
+// MARK: 變化表
+
+struct ConjugationView: View {
+    let table: Conjugation
+    @State private var open = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $open) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack { Text(L("普通形")).frame(maxWidth: .infinity, alignment: .leading); Text(L("禮貌形")).frame(maxWidth: .infinity, alignment: .leading) }
+                    .font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
+                ForEach(table.rows) { r in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Lv(r.id)).font(.caption).foregroundStyle(Theme.accent(.jp))
+                        HStack(alignment: .bottom, spacing: 8) { cell(r.plain); cell(r.polite) }
+                    }
+                }
+                if let h = table.honorific { honor(L("尊敬語（講對方）"), h) }
+                if let h = table.humble { honor(L("謙讓語（講自己）"), h) }
+            }
+            .padding(.top, 8)
+        } label: { Text(L("變化表")).font(.headline).foregroundStyle(.white) }
+        .tint(Theme.muted)
+        .padding(12)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+    }
+    @ViewBuilder private func cell(_ f: Conjugation.Form?) -> some View {
+        if let f { RubyText(text: f.text, rb: [[f.text, f.kana]], size: 17, color: .white).frame(maxWidth: .infinity, alignment: .leading) }
+        else { Text("—").foregroundStyle(Theme.faint).frame(maxWidth: .infinity, alignment: .leading) }
+    }
+    private func honor(_ t: String, _ s: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(t).font(.caption).foregroundStyle(Theme.accent(.jp))
+            RubyText(text: s, rb: nil, size: 17, color: .white)
+        }
+    }
+}
+
+// MARK: Japanese text where a tap on a word looks it up
+
+struct JaText: View {
+    let text: String
+    let rb: [[String]]?
+    var size: CGFloat = 16
+    var color: UIColor = .white
+    @State private var hit: Hit?
+
+    struct Hit: Identifiable {
+        let id = UUID()
+        let surface: String, entries: [DictEntry]
+    }
+
+    var body: some View {
+        RubyText(text: text, rb: rb, size: size, color: color, onTap: { at in
+            Task { if let w = await DictDB.shared.word(in: text, at: at, rb: rb) { hit = Hit(surface: w.surface, entries: w.entries) } }
+        })
+        .accessibilityHint(L("撳一個詞可以查字典"))
+        .sheet(item: $hit) { h in
+            NavigationStack {
+                Group {
+                    if let e = h.entries.first { DictEntryView(entry: e, others: Array(h.entries.dropFirst().prefix(6))) }
+                    else {
+                        Text(L("字典冇「\(h.surface)」呢個詞，可能係人名、地名或者新詞。")).foregroundStyle(Theme.muted).padding(24)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg)
+                    }
+                }
+                .navigationTitle(h.surface)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("完成")) { hit = nil } } }
+                .navigationDestination(for: DictEntry.self) { DictEntryView(entry: $0) }
+            }
+            .presentationDetents([.medium, .large])
+            .preferredColorScheme(.dark)
         }
     }
 }

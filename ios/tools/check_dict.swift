@@ -1,6 +1,9 @@
 // Looks words up in the built dictionary the way the App does. From ios/:
-//   (cat JPYue/Dict.swift tools/check_dict.swift) > /tmp/checkdict/main.swift && swiftc -o /tmp/checkdict/run /tmp/checkdict/main.swift && /tmp/checkdict/run JPYue/dict.sqlite
+//   (cat JPYue/Dict.swift JPYue/Furigana.swift tools/check_dict.swift) > /tmp/checkdict/main.swift && swiftc -o /tmp/checkdict/run /tmp/checkdict/main.swift && /tmp/checkdict/run JPYue/dict.sqlite
 enum Me { enum C { case hk, tw, cn, en }; static var choice = C.hk }
+enum Claude { static func stream(_ p: String, model: String, onText: (String) -> Void) async throws -> String { "" } }
+enum K { static let extras = "extras" }
+extension UserDefaults { func flag(_ k: String, _ d: Bool) -> Bool { d } }
 enum Strs { static func script(_ s: String) -> String { s } }
 let db = DictDB(URL(fileURLWithPath: CommandLine.arguments[1]))
 var bad = 0

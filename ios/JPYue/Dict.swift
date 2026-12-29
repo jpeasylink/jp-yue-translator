@@ -35,6 +35,7 @@ struct DictEntry: Identifiable, Hashable {
     /// usually written in kana (其れ → それ)
     var kana: Bool { words.isEmpty || senses.first?.tags.contains("uk") == true }
     var title: String { kana ? reading : word }
+    var phrase: Bool { senses.first?.pos.contains("exp") == true }
     var common: Bool { score < 100 }
 
     init?(id: Int, score: Int, body: String) {
@@ -125,6 +126,92 @@ actor DictDB {
         let hant = plain.applyingTransform(StringTransform("Hans-Hant"), reverse: false) ?? plain
         for t in plain == hant ? [plain] : [hant, plain] { for e in meaning(t) where m.insert(e.id).inserted { out.meanings.append(e) } }
         return out
+    }
+
+    func entries(_ ids: [Int]) -> [DictEntry] {
+        ids.compactMap { rows("SELECT id, score, body FROM entry WHERE id=?", [$0], Self.entry).first }
+    }
+
+    // MARK: the word at a place in a sentence (build 71: tap a word to look it up)
+
+    /// the word itself and what it may be a form of, the likeliest first. reading: its kana in this sentence, if known
+    private func forms(of w: String, reading: String?) -> [DictEntry] {
+        func find(_ t: String) -> [(DictEntry, Bool)] {
+            var seen = Set<Int>(), out: [(DictEntry, Bool)] = []
+            for e in exact(t) where seen.insert(e.id).inserted { out.append((e, true)) }
+            for (base, kind) in Deinflect.bases(t).flatMap({ $0 }) {
+                for e in exact(base) where e.senses.contains(where: { $0.pos.contains { Deinflect.fits($0, kind) } }) && seen.insert(e.id).inserted { out.append((e, false)) }
+            }
+            return out
+        }
+        let t = Self.norm(w), isKana = !w.contains(where: Furigana.isKanji)
+        let read = reading.map { Set(find(Self.norm($0)).map(\.0.id)) }
+        func rank(_ x: (DictEntry, Bool)) -> Int {
+            x.0.score + (x.1 ? 0 : isKana ? 30 : 200) + (read?.contains(x.0.id) == false ? 1000 : 0) + (isKana && !x.0.kana ? 500 : 0)
+        }
+        var out = find(t)
+        // a reading that fits none of them is ignored for one word, see word(in:) for several
+        if let read, !out.contains(where: { read.contains($0.0.id) }) { out = out.filter { _ in false } }
+        return out.sorted { rank($0) < rank($1) }.map(\.0)
+    }
+
+    /// the longest word of the dictionary that covers the character at a UTF-16 offset; empty entries: a word it doesn't have
+    func word(in text: String, at: Int, rb: [[String]]?) -> (surface: String, entries: [DictEntry])? {
+        let ns = text as NSString
+        let tk = CFStringTokenizerCreate(nil, text as CFString, CFRange(location: 0, length: ns.length), kCFStringTokenizerUnitWord, Locale(identifier: "ja") as CFLocale)
+        var tokens: [NSRange] = []
+        while CFStringTokenizerAdvanceToNextToken(tk) != [] {
+            let r = CFStringTokenizerGetCurrentTokenRange(tk)
+            let t = ns.substring(with: NSRange(location: r.location, length: r.length))
+            if t.contains(where: { $0.isLetter || $0.isNumber }) { tokens.append(NSRange(location: r.location, length: r.length)) }
+        }
+        guard let hit = tokens.firstIndex(where: { NSLocationInRange(at, $0) }) else { return nil }
+        // start after the last mark or gap before the tapped place, and take the longest word each time
+        var i = hit
+        while i > 0, NSMaxRange(tokens[i - 1]) == tokens[i].location { i -= 1 }
+        let placed = Furigana.placed(text, rb)
+        func reading(_ r: NSRange) -> String? {
+            var out = "", pos = r.location
+            for (a, k) in placed where NSIntersectionRange(a, r).length > 0 {
+                guard a.location >= pos, NSMaxRange(a) <= NSMaxRange(r) else { return nil }
+                out += ns.substring(with: NSRange(location: pos, length: a.location - pos)) + k
+                pos = NSMaxRange(a)
+            }
+            out += ns.substring(with: NSRange(location: pos, length: NSMaxRange(r) - pos))
+            return out.contains(where: Furigana.isKanji) ? nil : out
+        }
+        /// the longest word starting at a token: its last token, text and entries. single: leave out set phrases (雨が降る)
+        func longest(_ i: Int, single: Bool) -> (Int, String, [DictEntry])? {
+            var j = i
+            while j + 1 < tokens.count, j - i < 7, NSMaxRange(tokens[j]) == tokens[j + 1].location, NSMaxRange(tokens[j + 1]) - tokens[i].location <= 14 { j += 1 }
+            while j >= i {
+                let r = NSRange(location: tokens[i].location, length: NSMaxRange(tokens[j]) - tokens[i].location)
+                let w = ns.substring(with: r), k = w.contains(where: Furigana.isKanji)
+                var es = forms(of: w, reading: k ? reading(r) : nil)
+                if es.isEmpty, j == i, k { es = forms(of: w, reading: nil) }
+                // several short kana words in a row can look like a rare one
+                if j > i, !k { es = es.filter { $0.common && $0.kana } }
+                if single, j > i { es = es.filter { !$0.phrase } }
+                if !es.isEmpty { return (j, w, es) }
+                j -= 1
+            }
+            return nil
+        }
+        while i <= hit {
+            guard let (j, w, es) = longest(i, single: false) else { i += 1; continue }
+            guard j >= hit else { i = j + 1; continue }
+            // a tap inside a set phrase: the phrase, then the word itself
+            if es[0].phrase, j > i {
+                var k = i
+                while k <= hit {
+                    guard let (m, _, own) = longest(k, single: true) else { k += 1; continue }
+                    if m >= hit { return (w, [es[0]] + own.filter { $0.id != es[0].id } + es.dropFirst().filter { e in !own.contains { $0.id == e.id } }) }
+                    k = m + 1
+                }
+            }
+            return (w, es)
+        }
+        return (ns.substring(with: tokens[hit]), [])
     }
 
     /// the same as norm() in build_dict.py

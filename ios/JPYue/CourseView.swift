@@ -196,7 +196,7 @@ struct JaCard: View {
     var body: some View {
         let p = Furigana.parse(ja)
         VStack(alignment: .leading, spacing: 6) {
-            RubyText(text: p.text, rb: p.pairs, size: size, color: .white)
+            JaText(text: p.text, rb: p.pairs, size: size)
             if !yue.isEmpty { Text(yue).font(.subheadline).foregroundStyle(Theme.muted) }
             Flow(spacing: 6) {
                 CourseChip(t: L("播放"), icon: "play.fill") { model.speaker.speak(p.text, side: .jp, lang: .ja) }
@@ -353,7 +353,7 @@ struct LessonView: View {
     private func wordCard(_ w: CourseWord) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             let p = Furigana.parse(w.w)
-            RubyText(text: p.text, rb: p.pairs, size: 26, color: .white)
+            JaText(text: p.text, rb: p.pairs, size: 26)
             HStack(spacing: 8) {
                 Text(w.yue).font(.body.weight(.semibold))
                 if !w.pos.isEmpty { Text(w.pos).font(.caption).foregroundStyle(Theme.muted) }
@@ -547,7 +547,7 @@ struct ReviewView: View {
                         if show {
                             Text(cm.back(c)).font(.title3.weight(.semibold))
                             if !c.extra.isEmpty { JaCard(ja: c.extra, size: 17) }
-                            if c.id.hasPrefix("w:") { CourseChip(t: L("播放生字"), icon: "play.fill") { model.speaker.speak(p.text, side: .jp, lang: .ja) } }
+                            if !c.id.hasPrefix("g:") { CourseChip(t: L("播放生字"), icon: "play.fill") { model.speaker.speak(p.text, side: .jp, lang: .ja) } }
                         }
                     }
                     .padding(16)

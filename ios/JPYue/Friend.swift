@@ -482,7 +482,7 @@ struct FriendView: View {
     private func friendBubble(_ l: FriendLine, last: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ChatModelTag(id: l.model)
-            RubyText(text: l.ja, rb: l.rb, size: 21, color: .white)
+            JaText(text: l.ja, rb: l.rb, size: 21)
             if showMeaning || isOpen(.meaning, l), let m = l.helpNow?.meaning {
                 Text(Strs.script(m)).font(.subheadline).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             }

@@ -218,7 +218,7 @@ struct HalfView: View {
     private func ruby(_ text: String, isJa: Bool, _ m: Msg, size: CGFloat, white: CGFloat) -> some View {
         Group {
             if isJa && sl != .ja {
-                RubyText(text: text, rb: m.rb, size: size, color: UIColor(white: white, alpha: 1))
+                JaText(text: text, rb: m.rb, size: size, color: UIColor(white: white, alpha: 1))
             } else {
                 Text(text).font(.subheadline).foregroundStyle(Color(white: white))
             }

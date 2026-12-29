@@ -459,7 +459,7 @@ struct LearnView: View {
             Text(f.ok ? L("正確") : L("建議講法")).font(.subheadline.weight(.semibold))
                 .foregroundStyle(f.ok ? Color.green : Theme.warn)
             if !f.ok, !f.fixed.isEmpty {
-                RubyText(text: f.fixed, rb: f.fixedRb, size: 19, color: .white)
+                JaText(text: f.fixed, rb: f.fixedRb, size: 19)
             }
             if !f.yue.isEmpty { Text(Strs.script(f.yue)).font(.subheadline).foregroundStyle(Theme.muted) }
             if !f.ok, !f.fixed.isEmpty {
@@ -477,7 +477,7 @@ struct LearnView: View {
 
     private func lineCard(_ l: PrepLine, key: String, practiceIt: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            RubyText(text: l.ja, rb: l.readings, size: 21, color: .white)
+            JaText(text: l.ja, rb: l.readings, size: 21)
             if !l.yue.isEmpty {
                 if showYue || revealed.contains(key) {
                     Text(Strs.script(l.yue)).font(.subheadline).foregroundStyle(Theme.muted)

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 // MARK: 📚 日文課程 — a course from N5 to N1 (build 35)
@@ -310,7 +311,7 @@ struct LevelTest: Codable, Hashable {
 
 /// a card to review: one word or grammar point
 struct SRSCard: Codable, Hashable, Identifiable {
-    var id: String              // "w:学生" / "g:AはBです"
+    var id: String              // "w:学生" / "g:AはBです" / "d:1358280" (saved from the dictionary, build 71)
     var lesson: String
     var front: String           // Japanese with readings, or the pattern
     var back: String            // Cantonese meaning
@@ -469,6 +470,13 @@ enum SRS {
 final class CourseModel: ObservableObject {
     @Published var progress = CourseStore.read("progress.json", CourseProgress.self) ?? CourseProgress()
     @Published var cards: [SRSCard] = CourseStore.read("srs.json", [SRSCard].self) ?? []
+    /// a word saved from the dictionary went into srs.json while this model was open
+    private var saved: AnyCancellable?
+    init() {
+        saved = NotificationCenter.default.publisher(for: DictSaved.changed).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.cards = CourseStore.read("srs.json", [SRSCard].self) ?? [] }
+        }
+    }
     /// lessons read so far (not published: filled while views read them)
     private var contents: [String: LessonContent] = [:]
     private var tests: [String: LevelTest] = [:]
