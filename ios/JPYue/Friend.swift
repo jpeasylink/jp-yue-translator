@@ -311,7 +311,8 @@ final class FriendModel: ObservableObject {
                 return .init(ja: ja, mean: k["mean"] as? String ?? "")
             }
             let native = j["native"] as? String ?? ""
-            let s = FriendStuck(want: want, keys: Array(keys.prefix(3)), easy: easy, native: native.isEmpty ? easy : native)
+            let s = FriendStuck(want: want, keys: Array(keys.prefix(3)), easy: easy, native: native.isEmpty ? easy : native,
+                                easyMean: j["easyMean"] as? String, nativeMean: j["nativeMean"] as? String)
             rescue = s
             toggleSaved(s)
         } catch { if mine == epoch { msg = L("出錯：\(error.localizedDescription)") } }

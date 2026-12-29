@@ -12,6 +12,9 @@ struct FriendStuck: Codable, Identifiable, Equatable {
     /// the same meaning with grammar of my level / as a native would say it; both with readings in brackets
     var easy: String
     var native: String
+    /// what each of the two says, in my language. Optional: files from build 76 have none
+    var easyMean: String? = nil
+    var nativeMean: String? = nil
     /// when the friend may bring it back, and how often it has
     var next = Date().addingTimeInterval(3 * 86400)
     var back = 0
@@ -26,7 +29,7 @@ extension Friend {
     static func stuckPrompt(_ want: String, tried: String, lines: [FriendLine], level: LearnLevel) -> String {
         let chat = transcript(Array(lines.suffix(4)))
         return """
-        A \(Me.lang.english) speaker is learning Japanese by chatting with \(name), a Japanese-speaking friend, and does not know how to say something.
+        Someone whose own language is \(Me.lang.english) is learning Japanese by chatting with \(name), a Japanese-speaking friend, and does not know how to say something.
         The chat so far ("You" is \(name), "Friend" is the learner):
         <chat>
         \(chat)
@@ -40,8 +43,9 @@ extension Friend {
         - "easy": how THEY can say it to \(name) now. Keep the meaning, not the wording: only words and grammar of their level or easier, rephrased or split into two short sentences if a direct translation would be too hard. Casual, as between friends, but correct and natural.
         - "keys": the 2 or 3 words or patterns from "easy" they most likely lack, so that they can build the sentence themselves. Verbs and adjectives in dictionary form, patterns like 〜たことがある. "mean": a very short meaning in \(Me.lang.writing). Never the whole sentence.
         - "native": how a native speaker would really say it to a friend. The same as "easy" if that is already it.
+        - "easyMean", "nativeMean": what that Japanese sentence itself says, whole and faithful to its wording (not a copy of what they wanted to say, if it differs), in \(Me.lang.writing).
         In every "ja", "easy" and "native", \(Furigana.inlineRule)
-        Reply with ONLY a JSON object: {"keys": [{"ja": "...", "mean": "..."}], "easy": "...", "native": "..."}
+        Reply with ONLY a JSON object: {"keys": [{"ja": "...", "mean": "..."}], "easy": "...", "easyMean": "...", "native": "...", "nativeMean": "..."}
         """
     }
 
@@ -52,7 +56,7 @@ extension Friend {
             + " that topic, with a question or remark that gives them a natural reason to say it again, in words that fit today. Do not say the sentence yourself, and do not mention that they had trouble or that this is practice.\n"
     }
 
-    static let stubStuck = #"{"keys":[{"ja":"並[なら]ぶ","mean":"排隊"},{"ja":"〜なければならない","mean":"一定要"}],"easy":"人気[にんき]の店[みせ]だから、一時間[いちじかん]並[なら]んだよ。","native":"人気店[にんきてん]だから、一時間[いちじかん]も並[なら]んじゃった。"}"#
+    static let stubStuck = #"{"keys":[{"ja":"並[なら]ぶ","mean":"排隊"},{"ja":"〜なければならない","mean":"一定要"}],"easy":"人気[にんき]の店[みせ]だから、一時間[いちじかん]並[なら]んだよ。","easyMean":"因為係人氣店，所以排咗一個鐘隊呀。","native":"人気店[にんきてん]だから、一時間[いちじかん]も並[なら]んじゃった。","nativeMean":"人氣店嚟㗎嘛，排咗成個鐘隊添。"}"#
 }
 
 /// the review cards, id "s:<id>": front the Japanese, back what I wanted to say, extra the native phrasing
@@ -106,10 +110,10 @@ struct StuckCardView: View {
             }
             if full {
                 Text(L("你程度講得出嘅句子")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
-                sentence(s.easy)
+                sentence(s.easy, s.easyMean)
                 if !s.sameNative {
                     Text(L("日本人會咁講")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
-                    sentence(s.native)
+                    sentence(s.native, s.nativeMean)
                 }
             }
             Flow(spacing: 6) {
@@ -125,10 +129,12 @@ struct StuckCardView: View {
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.yellow.opacity(0.5)))
     }
 
-    private func sentence(_ ja: String) -> some View {
+    private func sentence(_ ja: String, _ mean: String?) -> some View {
         let p = Furigana.parse(ja)
         return VStack(alignment: .leading, spacing: 6) {
             JaText(text: p.text, rb: p.pairs, size: 20)
+            // always, whatever the 中文解釋 switch says: this card is the help
+            if let mean, !mean.isEmpty { Text(Strs.script(mean)).font(.subheadline).foregroundStyle(Theme.muted) }
             HStack(spacing: 6) {
                 CourseChip(t: L("播放"), icon: "play.fill") { model.speaker.speak(p.text, side: .jp, lang: .ja) }
                 CourseChip(t: L("慢速播放"), icon: "tortoise") {
@@ -149,6 +155,7 @@ struct StuckReminder: View {
             if open {
                 let p = Furigana.parse(s.easy)
                 JaText(text: p.text, rb: p.pairs, size: 18)
+                if let m = s.easyMean, !m.isEmpty { Text(Strs.script(m)).font(.footnote).foregroundStyle(Theme.muted) }
             } else {
                 CourseChip(t: L("睇返點講"), icon: "eye") { open = true }
             }
