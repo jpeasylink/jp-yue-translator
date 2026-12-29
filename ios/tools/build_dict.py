@@ -46,7 +46,7 @@ def score(e):
     """smaller = more useful, for sorting results"""
     p = pri(e)
     nf = min([int(x[2:]) for x in p if x.startswith('nf')] or [20 if 'ichi1' in p else 50])
-    return nf + (0 if 'ichi1' in p else 25) + (0 if p & COMMON else 100) + (0 if p else 50)
+    return nf + (0 if 'ichi1' in p else 10) + (0 if p & COMMON else 100) + (0 if p else 50)
 
 
 def hira(s): return ''.join(chr(ord(c) - 0x60) if 'ァ' <= c <= 'ヶ' else c for c in s)
@@ -99,8 +99,9 @@ def main():
             if is_common(e): common_senses += 1; zh_common += bool(z[0])
             lines.append('\x1f'.join([' '.join(pos), ' '.join(s['tag']), '; '.join(s['inf']), '、'.join(s['only']),
                                       '; '.join(s['g']), *z]))
-            for t in [t for g in s['g'] for t in en_terms(g)] + [t for v in z for t in zh_terms(v)]:
-                terms.setdefault(t, n)
+            # n: 2 per meaning, 1 more when it isn't the first word given for that meaning
+            for ts in [[t for g in s['g'] for t in en_terms(g)]] + [zh_terms(v) for v in z]:
+                for i, t in enumerate(ts): terms[t] = min(terms.get(t, 99), 2 * n + (i > 0))
         db.execute('INSERT INTO entry VALUES(?,?,?)', (e['id'], sc, '\n'.join(['\x1f'.join(head), *lines])))
         db.executemany('INSERT OR IGNORE INTO form VALUES(?,?)', [(norm(x[0]), e['id']) for x in e['k'] + e['r']])
         # looking up by meaning: rare words only add noise

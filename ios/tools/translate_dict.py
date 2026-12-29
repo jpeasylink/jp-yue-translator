@@ -21,10 +21,14 @@ Each input line: entry.meaning | Japanese word | reading | part of speech and us
 
 For every input line write exactly one output line, in the same order, nothing else:
 entry.meaning=HK
-or, when Taiwan or the mainland would use a different word (not merely different characters):
+or, only when Taiwan or the mainland uses a different word:
 entry.meaning=HK|TW|CN
+The App converts traditional to simplified by itself, so leave a field empty when it would be the HK wording in other characters. Most lines need HK only.
+12.1=學校                         (not 12.1=學校||学校)
+12.2=的士|計程車|出租车
+12.3=步行街|行人徒步區|           (the mainland says 步行街 too)
 
-HK: Traditional characters, standard written Chinese with Hong Kong vocabulary (的士, 質素, 雪櫃), never colloquial Cantonese (no 嘅 唔 係 咗).
+HK: Traditional characters, standard written Chinese with Hong Kong vocabulary (的士, 質素, 雪櫃) and the everyday forms 群 裏 着, never colloquial Cantonese (no 嘅 唔 係 咗).
 TW: Traditional characters, Taiwan vocabulary (計程車, 品質, 冰箱). CN: Simplified characters, mainland vocabulary (出租车, 质量, 冰箱).
 
 - Translate what the Japanese word means in that numbered meaning; the English tells you which meaning, and is often ambiguous on its own (e.g. 辛い "hot" is 辣, not 熱).
@@ -62,7 +66,8 @@ def todo(es):
 def problem(v):
     """why a translation can't be used, or None"""
     f = v.split('|')
-    if len(f) not in (1, 3) or not all(x.strip() for x in f): return 'shape'
+    if len(f) not in (1, 3) or not f[0].strip(): return 'shape'
+    if '=' in v: return 'two on one line'
     if len(v) > 400: return 'too long'
     if not re.search(r'[\u4e00-\u9fff]', f[0]) and not re.search(r'[A-Za-z0-9]', f[0]): return 'no Chinese'
     if re.search(r'[嘅唔咗嗰哋冇喺啲嘢]', v): return 'Cantonese'
@@ -85,7 +90,7 @@ def collect(c, batch_id, keys, model):
             if not eq or k not in keys: continue
             why = problem(v.strip())
             if why: bad[k] = f'{why}: {v}'
-            else: good[k] = [x.strip() for x in v.split('|')]
+            else: good[k] = [x.strip().replace('羣', '群') for x in v.split('|')]
     with open(B.ZH, 'a', encoding='utf8') as f:
         for k, v in good.items():
             v = v + ['', ''] if len(v) == 1 else [v[0], *('' if x == v[0] else x for x in v[1:])]

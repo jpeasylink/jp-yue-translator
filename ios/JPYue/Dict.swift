@@ -16,10 +16,12 @@ struct DictSense: Hashable {
         switch Me.choice {
         case .en: return nil
         case .hk: return hk
-        case .tw: return tw.isEmpty ? hk : tw
+        // Hong Kong's wording in the characters Taiwan uses
+        case .tw: return tw.isEmpty ? Self.taiwan.reduce(hk) { $0.replacingOccurrences(of: $1.0, with: $1.1) } : tw
         case .cn: return Strs.script(cn.isEmpty ? (tw.isEmpty ? hk : tw) : cn)
         }
     }
+    private static let taiwan = [("着", "著"), ("裏", "裡"), ("甚麼", "什麼"), ("麪", "麵"), ("衞", "衛"), ("牀", "床"), ("綫", "線")]
     var text: String { zh ?? en }
 }
 
@@ -95,8 +97,8 @@ actor DictDB {
              [t, t + "\u{10FFFF}"], Self.entry)
     }
     private func meaning(_ t: String) -> [DictEntry] {
-        rows("SELECT e.id, e.score, e.body FROM gloss g JOIN entry e ON e.id=g.id WHERE g.t=? ORDER BY min(g.n, 3)*20 + e.score LIMIT 30", [t], Self.entry)
-            + rows("SELECT e.id, e.score, e.body FROM gloss g JOIN entry e ON e.id=g.id WHERE g.t>? AND g.t<? GROUP BY e.id ORDER BY min(g.n)*20 + e.score + 6*min(length(g.t)) LIMIT 20",
+        rows("SELECT e.id, e.score, e.body FROM gloss g JOIN entry e ON e.id=g.id WHERE g.t=? ORDER BY min(g.n, 6)*10 + e.score LIMIT 30", [t], Self.entry)
+            + rows("SELECT e.id, e.score, e.body FROM gloss g JOIN entry e ON e.id=g.id WHERE g.t>? AND g.t<? GROUP BY e.id ORDER BY min(g.n)*10 + e.score + 6*min(length(g.t)) LIMIT 20",
                    [t, t + "\u{10FFFF}"], Self.entry)
     }
 
@@ -121,7 +123,7 @@ actor DictDB {
         let plain = typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         // Chinese typed in simplified characters is looked up in traditional ones too
         let hant = plain.applyingTransform(StringTransform("Hans-Hant"), reverse: false) ?? plain
-        for t in plain == hant ? [plain] : [plain, hant] { for e in meaning(t) where m.insert(e.id).inserted { out.meanings.append(e) } }
+        for t in plain == hant ? [plain] : [hant, plain] { for e in meaning(t) where m.insert(e.id).inserted { out.meanings.append(e) } }
         return out
     }
 
