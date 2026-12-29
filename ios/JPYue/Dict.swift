@@ -18,10 +18,10 @@ struct DictSense: Hashable {
         case .hk: return hk
         // Hong Kong's wording in the characters Taiwan uses
         case .tw: return tw.isEmpty ? Self.taiwan.reduce(hk) { $0.replacingOccurrences(of: $1.0, with: $1.1) } : tw
-        case .cn: return Strs.script(cn.isEmpty ? (tw.isEmpty ? hk : tw) : cn)
+        case .cn: return Strs.script(cn.isEmpty ? hk : cn)   // empty: the same as Hong Kong's
         }
     }
-    private static let taiwan = [("着", "著"), ("裏", "裡"), ("甚麼", "什麼"), ("麪", "麵"), ("衞", "衛"), ("牀", "床"), ("綫", "線")]
+    static let taiwan = [("着", "著"), ("裏", "裡"), ("甚麼", "什麼"), ("麪", "麵"), ("衞", "衛"), ("牀", "床"), ("綫", "線")]
     var text: String { zh ?? en }
 }
 
@@ -66,15 +66,20 @@ struct DictResult {
 /// an example sentence from Tatoeba (build 72); ja has its [readings]
 struct DictExample: Identifiable, Hashable {
     let id: Int
-    let ja, yue, zh, en, by: String
-    /// what it means in the user's language; Chinese is not there for every sentence
+    /// zh: traditional; tw and cn only where Taiwan or the mainland uses other words
+    let ja, yue, zh, tw, cn, en, by: String
+    /// the Chinese was made by AI, not by Tatoeba's volunteers (build 74)
+    let ai: Bool
+    /// what it means in the user's language
     var meaning: String {
         switch Me.choice {
         case .en: return en.isEmpty ? Strs.script(zh.isEmpty ? yue : zh) : en
         case .hk: return [yue, zh, en].first { !$0.isEmpty } ?? ""
-        case .tw, .cn: return zh.isEmpty ? en.isEmpty ? Strs.script(yue) : en : Strs.script(zh)
+        case .tw: return !tw.isEmpty ? tw : !zh.isEmpty ? DictSense.taiwan.reduce(zh) { $0.replacingOccurrences(of: $1.0, with: $1.1) } : en.isEmpty ? yue : en
+        case .cn: return Strs.script([cn, zh, en, yue].first { !$0.isEmpty } ?? "")
         }
     }
+    var showsAI: Bool { ai && Me.choice != .en }
 }
 
 /// a kanji with its readings and strokes (build 73)
@@ -137,8 +142,9 @@ actor DictDB {
     }
 
     func examples(_ entry: Int) -> [DictExample] {
-        rows("SELECT e.id, e.ja, e.yue, e.zh, e.en, e.by FROM x.word w JOIN x.ex e ON e.id=w.ex WHERE w.entry=? ORDER BY w.n", [entry]) {
-            DictExample(id: Int(sqlite3_column_int64($0, 0)), ja: Self.str($0, 1), yue: Self.str($0, 2), zh: Self.str($0, 3), en: Self.str($0, 4), by: Self.str($0, 5))
+        rows("SELECT e.id, e.ja, e.yue, e.zh, e.tw, e.cn, e.en, e.by, e.ai FROM x.word w JOIN x.ex e ON e.id=w.ex WHERE w.entry=? ORDER BY w.n", [entry]) {
+            DictExample(id: Int(sqlite3_column_int64($0, 0)), ja: Self.str($0, 1), yue: Self.str($0, 2), zh: Self.str($0, 3),
+                        tw: Self.str($0, 4), cn: Self.str($0, 5), en: Self.str($0, 6), by: Self.str($0, 7), ai: sqlite3_column_int64($0, 8) == 1)
         }
     }
 

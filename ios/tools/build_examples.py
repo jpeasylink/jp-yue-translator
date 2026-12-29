@@ -7,6 +7,7 @@
   python3 build_examples.py DIR list > in.tsv        # sentences with a Chinese translation but no word index
   segment JPYue/dict.sqlite < in.tsv > DIR/words.tsv  # see segment.swift
   python3 build_examples.py DIR                       # needs opencc-python-reimplemented
+  Sentences without Chinese on Tatoeba: examples-zh.tsv, ours, made once by AI (translate_examples.py)
 
 Each sentence keeps its Tatoeba number and author: the App shows both, with a link.
 """
@@ -100,7 +101,7 @@ def main():
     mine = {}
     if os.path.exists(ZH):
         for l in open(ZH, encoding='utf8'):
-            i, t = l.rstrip('\n').split('\t')
+            i, *t = l.rstrip('\n').split('\t')
             mine[int(i)] = t
 
     def best(ids, have): return min(ids, key=lambda b: (not have[b][1], b)) if ids else None
@@ -116,15 +117,20 @@ def main():
         for n, i in enumerate(sorted(ok, key=cost)[:PER_WORD]):
             use[i] = 1
             pairs.append((e, n, i))
+    if sys.argv[2:] == ['todo']:
+        for i in sorted(use):
+            if not (i in ly or i in lc): print(i, ja[i][0], eng[best(le[i], eng)][0], sep='\t')
+        return
     if os.path.exists(OUT): os.remove(OUT)
     o = sqlite3.connect(OUT)
     o.executescript('''PRAGMA page_size=4096; PRAGMA journal_mode=OFF;
-      CREATE TABLE ex(id INTEGER PRIMARY KEY, ja TEXT, yue TEXT, zh TEXT, en TEXT, by TEXT);
+      CREATE TABLE ex(id INTEGER PRIMARY KEY, ja TEXT, yue TEXT, zh TEXT, tw TEXT, cn TEXT, en TEXT, by TEXT, ai INTEGER);
       CREATE TABLE word(entry INTEGER, n INTEGER, ex INTEGER, PRIMARY KEY(entry, n)) WITHOUT ROWID;''')
     for i in use:
         y, c, g = best(ly.get(i), yue), best(lc.get(i), cmn), best(le.get(i), eng)
-        o.execute('INSERT INTO ex VALUES(?,?,?,?,?,?)', (i, rb[i][0], yue[y][0] if y else '', trad(cmn[c][0]) if c else mine.get(i, ''),
-                                                         eng[g][0] if g else '', ja[i][1]))
+        m = None if y or c else mine.get(i)
+        o.execute('INSERT INTO ex VALUES(?,?,?,?,?,?,?,?,?)', (i, rb[i][0], yue[y][0] if y else '', *((trad(cmn[c][0]), '', '') if c else m or ('', '', '')),
+                                                         eng[g][0] if g else '', ja[i][1], int(bool(m))))
     o.executemany('INSERT INTO word VALUES(?,?,?)', pairs)
     o.commit(); o.execute('VACUUM')
     zh = {i for i in use if i in ly or i in lc or i in mine}

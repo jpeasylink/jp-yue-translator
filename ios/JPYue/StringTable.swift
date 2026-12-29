@@ -509,7 +509,7 @@ enum StringTable {
         "使役形": ("使役形", "Causative"),
         "使役受身形": ("使役受身形", "Causative passive"),
         // build 72
-        "例句同翻譯來自 Tatoeba 網站嘅義工，以 CC BY 2.0 FR 授權；每句都有編號同作者，撳入去可以睇原文。部分中文翻譯由簡體轉做繁體。": ("例句和翻譯來自 Tatoeba 網站的義工，以 CC BY 2.0 FR 授權；每句都有編號和作者，點進去可以看原文。部分中文翻譯由簡體轉為繁體。", "Example sentences and translations come from volunteers at Tatoeba, under CC BY 2.0 FR. Each one shows its number and author, with a link to the original. Some Chinese translations were converted from simplified to traditional characters."),
+        "例句同翻譯來自 Tatoeba 網站嘅義工，以 CC BY 2.0 FR 授權；每句都有編號同作者，撳入去可以睇原文。部分中文翻譯由簡體轉做繁體。標明「AI 譯」嘅中文係我哋預先用 AI 翻譯，可能有錯。": ("例句和翻譯來自 Tatoeba 網站的義工，以 CC BY 2.0 FR 授權；每句都有編號和作者，點進去可以看原文。部分中文翻譯由簡體轉為繁體。標明「AI 譯」的中文是我們預先用 AI 翻譯，可能有錯。", "Example sentences and translations come from volunteers at Tatoeba, under CC BY 2.0 FR. Each one shows its number and author, with a link to the original. Some Chinese translations were converted from simplified to traditional characters. Chinese marked as AI was translated by us beforehand and may contain mistakes."),
         "Tatoeba 網頁": ("Tatoeba 網頁", "Tatoeba website"),
         // build 73
         "漢字": ("漢字", "Kanji"),
@@ -531,5 +531,7 @@ enum StringTable {
         "KanjiVG 網頁": ("KanjiVG 網頁", "KanjiVG website"),
         "音調係東京口音，以 CC BY-SA 4.0 授權。": ("音調是東京口音，以 CC BY-SA 4.0 授權。", "Pitch accents are those of Tokyo, under CC BY-SA 4.0."),
         "Kanjium 網頁": ("Kanjium 網頁", "Kanjium website"),
+        // build 74
+        "（AI 譯）": ("（AI 譯）", " (AI)"),
     ]
 }

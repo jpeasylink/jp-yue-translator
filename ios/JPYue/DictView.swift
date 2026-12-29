@@ -213,7 +213,7 @@ struct DictEntryView: View {
         VStack(alignment: .leading, spacing: 6) {
             let p = Furigana.parse(x.ja)
             JaText(text: p.text, rb: p.pairs, size: 18)
-            Text(x.meaning).font(.subheadline).foregroundStyle(Theme.muted)
+            Text(x.meaning + (x.showsAI ? L("（AI 譯）") : "")).font(.subheadline).foregroundStyle(Theme.muted)
             HStack {
                 CourseChip(t: L("播放"), icon: "play.fill") { model.speaker.speak(p.text, side: .jp, lang: .ja) }
                 CourseChip(t: L("慢速播放"), icon: "tortoise") { model.speaker.speak(p.text, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
@@ -264,7 +264,7 @@ struct DictAboutView: View {
                 Link("CC BY-SA 4.0", destination: URL(string: "https://creativecommons.org/licenses/by-sa/4.0/")!)
                 Link(L("中文解釋資料"), destination: URL(string: "https://github.com/jpeasylink/jp-yue-translator")!)
                 Text("Tatoeba").font(.title2.weight(.bold)).padding(.top, 10)
-                Text(L("例句同翻譯來自 Tatoeba 網站嘅義工，以 CC BY 2.0 FR 授權；每句都有編號同作者，撳入去可以睇原文。部分中文翻譯由簡體轉做繁體。"))
+                Text(L("例句同翻譯來自 Tatoeba 網站嘅義工，以 CC BY 2.0 FR 授權；每句都有編號同作者，撳入去可以睇原文。部分中文翻譯由簡體轉做繁體。標明「AI 譯」嘅中文係我哋預先用 AI 翻譯，可能有錯。"))
                 Link(L("Tatoeba 網頁"), destination: URL(string: "https://tatoeba.org")!)
                 Link("CC BY 2.0 FR", destination: URL(string: "https://creativecommons.org/licenses/by/2.0/fr/")!)
                 Text("KANJIDIC2").font(.title2.weight(.bold)).padding(.top, 10)

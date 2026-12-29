@@ -53,5 +53,7 @@ let taberu = await full.search("食べる").words[0]
 if await full.examples(taberu.id).count != 3 { bad += 1; print("✗ examples of 食べる") }
 let ks = await full.kanji(in: "食事する")
 if ks.map(\.c) != ["食", "事"] || ks[0].paths.count != 9 || !ks[0].kun.contains("た.べる") { bad += 1; print("✗ kanji \(ks.map(\.c))") }
-print(bad == 0 ? "all \(taps.count + forms.count + 10) OK" : "\(bad) problems")
+Me.choice = .cn
+if DictSense(pos: [], tags: [], info: "", only: "", en: "hardware", hk: "硬件", tw: "硬體", cn: "").zh != "硬件" { bad += 1; print("✗ mainland wording") }
+print(bad == 0 ? "all \(taps.count + forms.count + 11) OK" : "\(bad) problems")
 exit(bad == 0 ? 0 : 1)
