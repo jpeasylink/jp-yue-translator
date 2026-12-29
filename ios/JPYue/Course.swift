@@ -311,7 +311,7 @@ struct LevelTest: Codable, Hashable {
 
 /// a card to review: one word or grammar point
 struct SRSCard: Codable, Hashable, Identifiable {
-    var id: String              // "w:学生" / "g:AはBです" / "d:1358280" (saved from the dictionary, build 71)
+    var id: String              // "w:学生" / "g:AはBです" / "d:1358280" (saved from the dictionary, build 71) / "s:<uuid>" (StuckCards)
     var lesson: String
     var front: String           // Japanese with readings, or the pattern
     var back: String            // Cantonese meaning

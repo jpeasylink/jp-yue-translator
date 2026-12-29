@@ -540,6 +540,8 @@ struct ReviewView: View {
                 if let c = cm.dueCards.first {
                     Text(L("今日仲有 \(cm.dueCards.count) 張　已溫 \(doneToday) 張")).font(.footnote).foregroundStyle(Theme.muted)
                     VStack(alignment: .leading, spacing: 12) {
+                        // build 76: a sentence I was stuck on in 日文朋友 is asked the other way round: how do I say this?
+                        if c.id.hasPrefix("s:") { stuckCard(c) } else {
                         Text(c.id.hasPrefix("g:") ? L("文法") : L("生字")).font(.caption).foregroundStyle(Theme.faint)
                         let p = Furigana.parse(c.id.hasPrefix("g:") ? CourseZh.label(c.front) : c.front)
                         // a word is shown without its reading first: try to read it
@@ -548,6 +550,7 @@ struct ReviewView: View {
                             Text(cm.back(c)).font(.title3.weight(.semibold))
                             if !c.extra.isEmpty { JaCard(ja: c.extra, size: 17) }
                             if !c.id.hasPrefix("g:") { CourseChip(t: L("播放生字"), icon: "play.fill") { model.speaker.speak(p.text, side: .jp, lang: .ja) } }
+                        }
                         }
                     }
                     .padding(16)
@@ -578,6 +581,18 @@ struct ReviewView: View {
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle(L("溫習"))
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private func stuckCard(_ c: SRSCard) -> some View {
+        Text(L("上次講唔出嘅句子，用日文點講？")).font(.caption).foregroundStyle(Theme.faint)
+        Text(c.back).font(.title2)
+        if show {
+            JaCard(ja: c.front, size: 22)
+            if !c.extra.isEmpty {
+                Text(L("日本人會咁講")).font(.footnote).foregroundStyle(Theme.muted)
+                JaCard(ja: c.extra, size: 19)
+            }
+        }
     }
 
     private func gradeButton(_ t: String, _ g: Int, _ color: Color, _ c: SRSCard) -> some View {

@@ -29,6 +29,10 @@ struct FriendLine: Codable, Identifiable, Equatable {
     /// the AI model that wrote it (the friend's lines, from build 68)
     var model: String? = nil
     var help: FriendHelp? = nil
+    /// my line, said after 「點講好？」: what I was trying to say, in my language
+    var meant: String? = nil
+    /// the friend's line brings back this sentence I was stuck on
+    var stuck: UUID? = nil
     /// the help, if it is in the language in use now
     var helpNow: FriendHelp? { help?.lang == Me.choice.rawValue ? help : nil }
 }
@@ -37,6 +41,16 @@ struct FriendData: Codable, Equatable {
     var lines: [FriendLine] = []
     var about: [String] = []
     var talks: [String] = []
+    /// sentences I was stuck on, for the friend to bring back. Optional: files from before build 76 have none
+    var stuck: [FriendStuck]? = nil
+
+    /// the one to bring back now: only when a talk begins, one at a time
+    func due(_ now: Date = Date()) -> FriendStuck? {
+        // my own newest line is part of the talk that begins
+        let before = lines.last?.friend == false ? lines.dropLast().last : lines.last
+        guard let last = before, now.timeIntervalSince(last.at) > 3 * 3600 else { return nil }
+        return stuck?.filter { $0.next <= now && $0.back < FriendStuck.maxBack }.min { $0.next < $1.next }
+    }
 }
 
 enum Friend {
@@ -97,7 +111,7 @@ enum Friend {
     }
 
     /// The next thing the friend says. When the last line is the friend's own (or there is none), the friend opens.
-    static func replyPrompt(_ d: FriendData, level: LearnLevel, now: Date = Date()) -> String {
+    static func replyPrompt(_ d: FriendData, level: LearnLevel, back: FriendStuck? = nil, now: Date = Date()) -> String {
         let opens = d.lines.last?.friend ?? true
         var p = """
         You are \(name), an AI and a close friend of the person you are talking to. You two chat by voice, for fun. You are warm, curious and a bit playful, with opinions of your own.
@@ -125,10 +139,15 @@ enum Friend {
         if d.lines.isEmpty {
             p += "This is the first time you talk. Say hi, give your name, and ask what they would like to be called.\n"
         } else if opens {
-            p += "They are waiting for you to speak. Say something new to get the talk going: follow up on something you remember, or bring up a fresh topic. Greet them if it has been hours since the last line. Do not repeat your last line.\n"
+            p += "They are waiting for you to speak. Greet them if it has been hours since the last line. Do not repeat your last line.\n"
+            if back == nil { p += "Say something new to get the talk going: follow up on something you remember, or bring up a fresh topic.\n" }
         } else {
             p += "Answer their last line.\n"
+            if let m = d.lines.last?.meant {
+                p += "They looked up how to say it first; most likely they were trying to say: <meant>\(m)</meant> Answer that meaning even if the Japanese came out broken, and do not mention that they looked it up.\n"
+            }
         }
+        if let back { p += backPrompt(back, opens: opens) }
         p += "It is read aloud, so no emoji, no symbols, no stage directions. In what you say, \(Furigana.inlineRule)\nReply with ONLY what you say."
         return p
     }
@@ -228,7 +247,8 @@ final class FriendModel: ObservableObject {
     func say(_ text: String, model: AppModel) async {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !busy else { return }
-        add(FriendLine(friend: false, ja: t))
+        add(FriendLine(friend: false, ja: t, meant: t == Friend.simpler ? nil : rescue?.want))
+        if t != Friend.simpler { rescue = nil }
         await reply(model)
     }
 
@@ -239,7 +259,8 @@ final class FriendModel: ObservableObject {
         let mine = epoch, ai = ChatModel.current(ChatModel.friendKey, ChatModel.friend)
         defer { busy = false }
         do {
-            let prompt = Friend.replyPrompt(data, level: Friend.level)
+            let back = data.due()
+            let prompt = Friend.replyPrompt(data, level: Friend.level, back: back)
             var said = Furigana.parse(try await Friend.ask(prompt, model: ai, stub: Friend.stubReply(data)))
             // no kana at all: not Japanese. Ask once more
             if !said.text.contains(where: Furigana.isKana) {
@@ -248,7 +269,11 @@ final class FriendModel: ObservableObject {
             guard !said.text.isEmpty else { throw ClaudeError.http(L("AI 冇回覆，再試一次")) }
             guard mine == epoch else { return }
             // read out at once; readings still missing are filled in while it talks
-            let line = FriendLine(friend: true, ja: said.text, rb: said.pairs, model: ai)
+            let line = FriendLine(friend: true, ja: said.text, rb: said.pairs, model: ai, stuck: back?.id)
+            if let back, let i = data.stuck?.firstIndex(where: { $0.id == back.id }) {
+                data.stuck![i].back += 1
+                data.stuck![i].next = Date().addingTimeInterval(7 * 86400)
+            }
             add(line)
             if active {
                 model.speaker.speak(said.text, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * Friend.level.rateFactor)
@@ -263,6 +288,45 @@ final class FriendModel: ObservableObject {
         }
         if data.lines.filter({ !$0.noted }).count >= Friend.noteAt { Task { await note() } }
     }
+
+    // MARK: 點講好？
+
+    @Published private(set) var rescue: FriendStuck?
+    @Published private(set) var rescuing = false
+    static let maxStuck = 60
+
+    /// what I want to say, in my language → key words and the sentence
+    func getUnstuck(_ want: String, tried: String) async {
+        let want = want.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !want.isEmpty, !rescuing else { return }
+        rescuing = true; msg = ""
+        let mine = epoch
+        defer { rescuing = false }
+        do {
+            let j = try Learn.json(try await Friend.ask(Friend.stuckPrompt(want, tried: tried, lines: data.lines, level: Friend.level), model: Friend.helpModel, stub: Friend.stubStuck))
+            guard let easy = j["easy"] as? String, !easy.isEmpty else { throw ClaudeError.http(L("AI 回覆格式唔啱，再試一次")) }
+            guard mine == epoch else { return }
+            let keys = (j["keys"] as? [[String: Any]] ?? []).compactMap { k -> FriendStuck.Key? in
+                guard let ja = k["ja"] as? String, !ja.isEmpty else { return nil }
+                return .init(ja: ja, mean: k["mean"] as? String ?? "")
+            }
+            let native = j["native"] as? String ?? ""
+            let s = FriendStuck(want: want, keys: Array(keys.prefix(3)), easy: easy, native: native.isEmpty ? easy : native)
+            rescue = s
+            toggleSaved(s)
+        } catch { if mine == epoch { msg = L("出錯：\(error.localizedDescription)") } }
+    }
+
+    func isSaved(_ s: FriendStuck) -> Bool { data.stuck?.contains { $0.id == s.id } ?? false }
+    /// in 溫習 and for the friend to bring back, or out of both
+    func toggleSaved(_ s: FriendStuck) {
+        if isSaved(s) { data.stuck?.removeAll { $0.id == s.id }; StuckCards.remove(s) }
+        else { data.stuck = Array(((data.stuck ?? []) + [s]).suffix(Self.maxStuck)); StuckCards.add(s) }
+        Friend.save(data)
+    }
+    func closeStuck() { rescue = nil }
+    /// it was misheard: nothing to remember
+    func dropStuck() { if let s = rescue, isSaved(s) { toggleSaved(s) }; rescue = nil }
 
     // MARK: help with one line: its meaning, its grammar
 
@@ -332,7 +396,7 @@ final class FriendModel: ObservableObject {
 
     func forget(about i: IndexSet) { data.about.remove(atOffsets: i); Friend.save(data) }
     func forget(talks i: IndexSet) { data.talks.remove(atOffsets: i); Friend.save(data) }
-    func forgetAll() { epoch += 1; data = FriendData(); msg = ""; Friend.save(data) }
+    func forgetAll() { epoch += 1; data = FriendData(); msg = ""; rescue = nil; Friend.save(data) }
 
     private func add(_ l: FriendLine) {
         data.lines.append(l)
@@ -374,6 +438,8 @@ struct FriendView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         if fm.data.lines.isEmpty { intro } else { chat }
+                        if fm.rescuing { ProgressView().tint(.yellow).padding(.vertical, 4) }
+                        if let s = fm.rescue { StuckCardView(fm: fm, s: s) { fm.dropStuck(); stuck() }.id(s.id) }
                         if !fm.msg.isEmpty { Text(fm.msg).font(.footnote).foregroundStyle(Theme.warn) }
                         if !fm.data.lines.isEmpty, fm.unanswered {
                             chip(L("再試一次"), icon: "arrow.clockwise") { Task { await fm.reply(model) } }
@@ -389,6 +455,8 @@ struct FriendView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .onChange(of: fm.data.lines.count) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
                 .onChange(of: fm.data.lines.last?.help) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+                .onChange(of: fm.rescue?.id) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+                .onChange(of: fm.rescuing) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
                 .onChange(of: fm.busy) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
                 .safeAreaInset(edge: .bottom) { if !fm.data.lines.isEmpty { bottomBar } }
             }
@@ -497,6 +565,7 @@ struct FriendView: View {
                     chip(L("講簡單啲"), icon: "questionmark.bubble") { mic.cancel(model); model.speaker.stop(); Task { await fm.say(Friend.simpler, model: model) } }
                 }
             }
+            if let id = l.stuck, let s = fm.data.stuck?.first(where: { $0.id == id }) { StuckReminder(s: s) }
             helpStatus(.grammar, l)
             if isOpen(.grammar, l), let g = l.helpNow?.grammar { grammarCard(g) }
         }
@@ -549,10 +618,10 @@ struct FriendView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 8) {
-            if mic.on == "friend" {
+            if mic.on != nil {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L("錄音中 \(mic.seconds) 秒（最長 \(mic.limit) 秒），講完撳黃色掣")).font(.footnote).foregroundStyle(.yellow)
-                    Text(mic.live.isEmpty ? L("用日文講") : mic.live).font(.title3).foregroundStyle(.yellow)
+                    Text(mic.live.isEmpty ? (mic.on == "stuck" ? L("用\(Me.lang.label)講你想講嘅嘢") : L("用日文講")) : mic.live).font(.title3).foregroundStyle(.yellow)
                     HStack(spacing: 6) {
                         chip(L("取消"), icon: "xmark") { mic.cancel(model) }
                         chip(L("重錄"), icon: "arrow.counterclockwise") { mic.redo(model) }
@@ -588,13 +657,14 @@ struct FriendView: View {
             }
             if !typing {
                 HStack(spacing: 8) {
-                    Button { model.speaker.stop(); Task { await fm.reply(model) } } label: {
-                        Label(L("等佢開口"), systemImage: "ellipsis.bubble").font(.body.weight(.semibold))
-                            .padding(.horizontal, 14).frame(height: 50)
-                            .background(Theme.card, in: Capsule())
-                            .foregroundStyle(.white)
+                    small(L("等佢開口"), "ellipsis.bubble") { model.speaker.stop(); Task { await fm.reply(model) } }
+                        .disabled(fm.busy || fm.rescuing || mic.on != nil)
+                    // also in the middle of a Japanese try: that is when one gets stuck
+                    if mic.on == "stuck" {
+                        small(L("講完撳我"), "stop.fill", on: true) { mic.stop(model) }
+                    } else {
+                        small(L("點講好？"), "lifepreserver") { stuck() }.disabled(fm.busy || fm.rescuing)
                     }
-                    .disabled(fm.busy || mic.on != nil)
                     Button {
                         model.speaker.stop()
                         mic.toggle("friend", locale: "ja-JP", raw: true, shadow: true, limit: 60, model: model) { said in
@@ -608,12 +678,38 @@ struct FriendView: View {
                             .background(mic.on == "friend" ? Color.yellow.opacity(0.9) : accent, in: Capsule())
                             .foregroundStyle(mic.on == "friend" ? .black : .white)
                     }
-                    .disabled(fm.busy && mic.on != "friend")
+                    .disabled((fm.busy || fm.rescuing || mic.on == "stuck") && mic.on != "friend")
                 }
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(.bar)
+    }
+
+    /// 點講好？: say it in my own language (or what is typed already), tap again when done
+    private func stuck() {
+        let tried = mic.on == "friend" ? mic.live : ""
+        mic.cancel(model)
+        model.speaker.stop()
+        let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty { typed = ""; typing = false; Task { await fm.getUnstuck(t, tried: "") }; return }
+        mic.toggle("stuck", locale: Me.lang.locale, shadow: true, limit: 60, model: model) { said in
+            if said.isEmpty { fm.msg = L("聽唔到，再試一次。") }
+            else { Task { await fm.getUnstuck(said, tried: tried) } }
+        }
+    }
+
+    /// a small button beside the big mic: icon over its name
+    private func small(_ t: String, _ icon: String, on: Bool = false, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.body.weight(.semibold))
+                Text(t).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, 6).frame(width: 78, height: 50)
+            .background(on ? Color.yellow.opacity(0.9) : Theme.card, in: RoundedRectangle(cornerRadius: 16))
+            .foregroundStyle(on ? .black : .white)
+        }
     }
 
     private func play(_ ja: String, slow: Bool = false) {
