@@ -1,0 +1,256 @@
+import SwiftUI
+
+// MARK: 字典 page (build 70), opened from 主頁
+
+struct DictView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var q = ProcessInfo.processInfo.environment["DICT_QUERY"] ?? ""
+    @State private var found = DictResult()
+    @State private var searched = ""
+    @State private var focused = false
+    @State private var path = NavigationPath()
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    if q.isEmpty { hints }
+                    else if found.isEmpty && searched == q {
+                        Text(L("搵唔到「\(q)」。字典只可以查單字，整句請用「翻譯」。")).font(.subheadline).foregroundStyle(Theme.muted).padding(.top, 20)
+                    }
+                    if !q.isEmpty {
+                        section(L("日文詞"), found.words)
+                        section(L("按意思搵"), found.meanings)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .scrollDismissesKeyboard(.immediately)
+            .background(Theme.bg.ignoresSafeArea())
+            .safeAreaInset(edge: .top, spacing: 0) { box }
+            .navigationTitle(L("字典"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button(L("‹ 主頁")) { model.speaker.stop(); dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: "about") { Image(systemName: "info.circle") }.accessibilityLabel(L("字典資料來源"))
+                }
+            }
+            .navigationDestination(for: DictEntry.self) { DictEntryView(entry: $0) }
+            .navigationDestination(for: String.self) { _ in DictAboutView() }
+        }
+        .task(id: q) {
+            // a short wait, so fast typing doesn't look up every letter
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            let r = await DictDB.shared.search(q)
+            guard !Task.isCancelled else { return }
+            found = r
+            searched = q
+        }
+        .onAppear { if q.isEmpty { focused = true } }
+    }
+
+    private var box: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
+            LangField(text: $q, lang: Me.lang, placeholder: L("日文、讀音、中文或者英文"), focused: $focused, returnKey: .search) { focused = false }
+                .frame(height: 40)
+            if !q.isEmpty {
+                Button { q = ""; focused = true } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }
+                    .accessibilityLabel(L("清除"))
+            }
+        }
+        .padding(.horizontal, 12)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background(Theme.bg)
+    }
+
+    private var hints: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L("查字唔使上網，亦唔使用 AI。"))
+            Text(L("可以打漢字、假名、羅馬字（taberu），或者用中文、英文意思搵日文。變咗形嘅動詞同形容詞（食べました）都查到。"))
+        }
+        .font(.subheadline).foregroundStyle(Theme.muted).padding(.top, 8)
+    }
+
+    @ViewBuilder private func section(_ title: String, _ es: [DictEntry]) -> some View {
+        if !es.isEmpty {
+            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted).padding(.top, 6)
+            ForEach(es) { e in
+                NavigationLink(value: e) { row(e) }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func row(_ e: DictEntry) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(e.title).font(Font(RubyText.jaFont(20))).foregroundStyle(.white)
+                if e.title != e.reading { Text(e.reading).font(Font(RubyText.jaFont(14))).foregroundStyle(Theme.muted) }
+                Spacer(minLength: 0)
+                if e.common { DictTag(t: L("常用")) }
+            }
+            Text(e.senses.prefix(3).map(\.text).joined(separator: "；")).font(.subheadline).foregroundStyle(.white.opacity(0.85))
+                .lineLimit(2).multilineTextAlignment(.leading)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+        .contentShape(Rectangle())
+    }
+}
+
+struct DictTag: View {
+    let t: String
+    var body: some View {
+        Text(t).font(.caption2.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 2)
+            .background(Color.white.opacity(0.1), in: Capsule()).foregroundStyle(Theme.muted)
+    }
+}
+
+struct DictEntryView: View {
+    @EnvironmentObject var model: AppModel
+    let entry: DictEntry
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if entry.kana { Text(entry.reading).font(Font(RubyText.jaFont(34))) }
+                    else { RubyText(text: entry.word, rb: [[entry.word, entry.reading]], size: 34, color: .white) }
+                    let others = (entry.kana ? entry.words : Array(entry.words.dropFirst())) + entry.readings.dropFirst()
+                    if !others.isEmpty {
+                        Text(L("其他寫法／讀音：\(others.joined(separator: "、"))")).font(.footnote).foregroundStyle(Theme.muted)
+                    }
+                    HStack(spacing: 8) {
+                        // the kana, so a word with several readings is read the way it is shown
+                        CourseChip(t: L("播放"), icon: "play.fill") { model.speaker.speak(entry.reading, side: .jp, lang: .ja) }
+                        CourseChip(t: L("複製"), icon: "doc.on.doc") { UIPasteboard.general.string = entry.title }
+                        if entry.common { DictTag(t: L("常用")) }
+                    }
+                }
+                ForEach(Array(entry.senses.enumerated()), id: \.offset) { n, s in sense(n + 1, s) }
+                if Me.lang != .en, entry.senses.contains(where: { $0.zh == nil }) {
+                    Text(L("未有中文解釋嘅意思會顯示英文。")).font(.footnote).foregroundStyle(Theme.muted)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .textSelection(.enabled)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .onDisappear { model.speaker.stop() }
+    }
+
+    private func sense(_ n: Int, _ s: DictSense) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            let labels = DictLabel.names(s.pos + s.tags)
+            if !labels.isEmpty { Text(labels.joined(separator: "・")).font(.caption).foregroundStyle(Theme.accent(.jp)) }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if entry.senses.count > 1 { Text("\(n).").foregroundStyle(Theme.muted) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(s.text).foregroundStyle(.white)
+                    // the original stays in sight: the Chinese is a machine translation of it
+                    if s.zh != nil { Text(s.en).font(.footnote).foregroundStyle(Theme.muted) }
+                    if !s.only.isEmpty { Text(L("只限：\(s.only)")).font(.footnote).foregroundStyle(Theme.muted) }
+                    if !s.info.isEmpty { Text(s.info).font(.footnote).foregroundStyle(Theme.muted) }
+                }
+            }
+        }
+    }
+}
+
+/// where the dictionary comes from (its licence asks for this page)
+struct DictAboutView: View {
+    @State private var date = ""
+    @State private var words = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("JMdict").font(.title2.weight(.bold))
+                Text("This app uses the JMdict/EDICT dictionary files. These files are the property of the Electronic Dictionary Research and Development Group, and are used in conformance with the Group's licence.")
+                if !date.isEmpty { Text(L("資料日期：\(date)，共 \(words) 個詞。新資料會跟 App 更新。")) }
+                Text(L("中文解釋唔係 JMdict 原有，係預先用 AI 由英文翻譯，可能有錯；每個意思下面都有英文原文可以對照。"))
+                Text(L("字典資料同中文解釋都以 CC BY-SA 4.0 授權公開，任何人都可以按同一授權使用。"))
+                Link(L("JMdict 網頁"), destination: URL(string: "https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project")!)
+                Link(L("EDRDG 授權條款"), destination: URL(string: "https://www.edrdg.org/edrdg/license.html")!)
+                Link("CC BY-SA 4.0", destination: URL(string: "https://creativecommons.org/licenses/by-sa/4.0/")!)
+                Link(L("中文解釋資料"), destination: URL(string: "https://github.com/jpeasylink/jp-yue-translator")!)
+            }
+            .font(.subheadline)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .navigationTitle(L("字典資料來源"))
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            date = await DictDB.shared.info("date")
+            words = await DictDB.shared.info("words")
+        }
+    }
+}
+
+/// JMdict's codes in the user's language; codes not listed are left out
+enum DictLabel {
+    static func names(_ codes: [String]) -> [String] {
+        var out: [String] = []
+        for c in codes { if let n = name(c), !out.contains(n) { out.append(n) } }
+        return out
+    }
+    private static func name(_ c: String) -> String? {
+        if c.hasPrefix("v5") || c == "v4r" { return L("五段動詞（I 類）") }
+        if c.hasPrefix("v1") { return L("一段動詞（II 類）") }
+        if c.hasPrefix("vs-") || c == "vk" { return L("不規則動詞（III 類）") }
+        switch c {
+        case "n", "n-pr": return L("名詞")
+        case "vs": return L("可加する")
+        case "vt": return L("他動詞")
+        case "vi": return L("自動詞")
+        case "adj-i", "adj-ix": return L("い形容詞")
+        case "adj-na": return L("な形容詞")
+        case "adj-no": return L("可加の")
+        case "adj-pn": return L("連體詞")
+        case "adj-t", "adv-to": return L("たる／と")
+        case "adv": return L("副詞")
+        case "aux", "aux-v", "aux-adj": return L("助動詞")
+        case "conj": return L("接續詞")
+        case "ctr": return L("量詞")
+        case "exp": return L("慣用表達")
+        case "int": return L("感歎詞")
+        case "num": return L("數詞")
+        case "pn": return L("代名詞")
+        case "pref", "n-pref": return L("接頭詞")
+        case "suf", "n-suf": return L("接尾詞")
+        case "prt": return L("助詞")
+        case "uk": return L("通常寫假名")
+        case "col": return L("口語")
+        case "sl", "net-sl": return L("俚語")
+        case "hon": return L("尊敬語")
+        case "hum": return L("謙讓語")
+        case "pol": return L("禮貌語")
+        case "fam": return L("親密用語")
+        case "arch", "obs": return L("古語")
+        case "dated": return L("舊式講法")
+        case "rare": return L("少用")
+        case "form": return L("書面語")
+        case "derog": return L("貶義")
+        case "vulg", "X": return L("粗俗")
+        case "abbr": return L("簡稱")
+        case "id": return L("慣用語")
+        case "on-mim": return L("擬聲擬態語")
+        case "yoji": return L("四字熟語")
+        case "proverb": return L("諺語")
+        case "chn": return L("兒語")
+        case "male": return L("男性用語")
+        case "fem": return L("女性用語")
+        default: return nil
+        }
+    }
+}

@@ -33,6 +33,7 @@ struct ContentView: View {
     @AppStorage(K.topic) private var topic = "general"
     @State private var showSettings = false
     @State private var showHistory = false
+    @State private var showDict = ProcessInfo.processInfo.environment["DICT_QUERY"] != nil
     @Environment(\.scenePhase) private var scenePhase
     /// 0 = translator, 1 = 會話準備; swipe left/right between them (build 22)
     @State private var page = Friend.stubbed ? 4 : ProcessInfo.processInfo.environment["COURSE_STUB"] == "1" ? 3 : ProcessInfo.processInfo.environment["LEARN_STUB"] == "1" ? 2 : ProcessInfo.processInfo.environment["PREP_STUB"] == "1" ? 1 : 0
@@ -49,7 +50,7 @@ struct ContentView: View {
         ZStack {
             Group {
                 if home {
-                    HomeView(open: open, history: { showHistory = true }, settings: { showSettings = true })
+                    HomeView(open: open, history: { showHistory = true }, settings: { showSettings = true }, dict: { showDict = true })
                         .transition(.move(edge: .leading))
                 } else {
                     pages.transition(.move(edge: .trailing))
@@ -60,6 +61,7 @@ struct ContentView: View {
         .onChange(of: myLang) { _, _ in model.stopMic(); model.speaker.stop() }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showHistory) { HistoryView() }
+        .fullScreenCover(isPresented: $showDict) { DictView() }
         .onChange(of: scenePhase) { _, ph in if ph == .active { model.jumpToEnd += 1 } }
         .onAppear { if Server.needsKey && page == 0 && !home { showSettings = true } }
     }
@@ -677,6 +679,7 @@ struct SettingsView: View {
                     TextEditor(text: $note).frame(minHeight: 90).focused($noteFocused)
                 } header: { Text(L("補充資料（可以唔填）")) } footer: { Text(L("品牌、產品名、店名、人名等，每次翻譯都會參考。")) }
                     .id("note")
+                Section { NavigationLink(L("字典資料來源")) { DictAboutView() } }
                 Section { Text(L("iOS 版") + " \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))").foregroundStyle(.secondary) }
             }
             // the box sat behind the keyboard while typing in it (build 33): bring it up once the keyboard is in
