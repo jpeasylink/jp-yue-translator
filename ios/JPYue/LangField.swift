@@ -19,7 +19,9 @@ final class LangUITextField: UITextField {
         guard tries > 0 else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.focusSoon(tries: tries - 1) }
     }
-    override var textInputMode: UITextInputMode? {
+    override var textInputMode: UITextInputMode? { Self.mode(lang) ?? super.textInputMode }
+    /// the phone's keyboard for a language, if it has one
+    static func mode(_ lang: Lang) -> UITextInputMode? {
         let want: [String]
         switch lang {
         case .ja: want = ["ja"]
@@ -31,7 +33,7 @@ final class LangUITextField: UITextField {
         for p in want {
             if let m = modes.first(where: { ($0.primaryLanguage ?? "").hasPrefix(p) }) { return m }
         }
-        return super.textInputMode
+        return nil
     }
 }
 

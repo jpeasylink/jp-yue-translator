@@ -12,6 +12,8 @@ struct DictView: View {
     @State private var path = NavigationPath()
     @State private var saved: [DictEntry] = []
     @StateObject private var cm = CourseModel()
+    /// PHOTO_TEST: a picture file, for the simulator
+    @State private var photo = ProcessInfo.processInfo.environment["PHOTO_TEST"].flatMap(UIImage.init(contentsOfFile:)).map { ReadPhoto($0) }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -41,6 +43,7 @@ struct DictView: View {
                 }
             }
             .navigationDestination(for: DictEntry.self) { DictEntryView(entry: $0) }
+            .navigationDestination(item: $photo) { PhotoReadView(photo: $0) }
             .navigationDestination(for: String.self) { s in
                 if s == "review" { ReviewView(cm: cm) } else { DictAboutView() }
             }
@@ -68,8 +71,9 @@ struct DictView: View {
                 Button { q = ""; focused = true } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }
                     .accessibilityLabel(L("清除"))
             }
+            PhotoButton(photo: $photo, speaker: model.speaker)
         }
-        .padding(.horizontal, 12)
+        .padding(.leading, 12).padding(.trailing, 4)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
         .padding(.horizontal, 16).padding(.vertical, 8)
         .background(Theme.bg)
@@ -80,6 +84,7 @@ struct DictView: View {
             Text(L("查字唔使上網，亦唔使用 AI。"))
             Text(L("可以打漢字、假名、羅馬字（taberu），或者用中文、英文意思搵日文。變咗形嘅動詞同形容詞（食べました）都查到。"))
             Text(L("喺翻譯、日文朋友、日文課程入面，撳日文句子嘅任何一個詞都可以即刻查。"))
+            Text(L("撳相機掣可以影相或者揀相，認出入面嘅日文字再查。認字喺手機入面做，相唔會傳出去。"))
         }
         .font(.subheadline).foregroundStyle(Theme.muted).padding(.top, 8)
     }
@@ -434,7 +439,14 @@ struct JaText: View {
             Task { if let w = await DictDB.shared.word(in: text, at: at, rb: rb) { hit = Hit(surface: w.surface, entries: w.entries) } }
         })
         .accessibilityHint(L("撳一個詞可以查字典"))
-        .sheet(item: $hit) { h in
+        .wordSheet($hit)
+    }
+}
+
+extension View {
+    /// the word looked up, over the page
+    func wordSheet(_ hit: Binding<JaText.Hit?>) -> some View {
+        sheet(item: hit) { h in
             NavigationStack {
                 Group {
                     if let e = h.entries.first { DictEntryView(entry: e, others: Array(h.entries.dropFirst().prefix(6))) }
@@ -445,7 +457,7 @@ struct JaText: View {
                 }
                 .navigationTitle(h.surface)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("完成")) { hit = nil } } }
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("完成")) { hit.wrappedValue = nil } } }
                 .navigationDestination(for: DictEntry.self) { DictEntryView(entry: $0) }
             }
             .presentationDetents([.medium, .large])

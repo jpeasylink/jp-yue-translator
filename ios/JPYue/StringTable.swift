@@ -549,5 +549,22 @@ enum StringTable {
         "Kanjium 網頁": ("Kanjium 網頁", "Kanjium website"),
         // build 74
         "（AI 譯）": ("（AI 譯）", " (AI)"),
+        // build 78
+        "相片認字": ("相片認字", "Read a photo"),
+        "影相": ("拍照", "Take photo"),
+        "揀相": ("選照片", "Choose photo"),
+        "相片": ("照片", "Photo"),
+        "認緊字": ("正在辨識文字", "Reading the text"),
+        "轉相": ("旋轉照片", "Rotate photo"),
+        "改字": ("修改文字", "Correct the text"),
+        "認字失敗，請再試一次。": ("辨識失敗，請再試一次。", "Couldn't read the photo. Please try again."),
+        "張相入面認唔到日文字。可以影近啲、影光啲，或者將張相轉正再試。": ("在照片裡辨識不到日文字。可以靠近一點、光線亮一點，或者把照片轉正再試。", "No Japanese text found in the photo. Try closer, with more light, or turn the photo upright."),
+        "未有相機權限": ("沒有相機權限", "No access to the camera"),
+        "開設定": ("打開設定", "Open Settings"),
+        "要喺 iPhone 設定入面俾呢個 App 用相機，先可以影相認字。": ("請在 iPhone 設定裡允許這個 App 使用相機，才能拍照辨識文字。", "Allow this app to use the camera in iPhone Settings to take photos."),
+        "開唔到呢張相。": ("無法打開這張照片。", "Couldn't open this photo."),
+        "撳相機掣可以影相或者揀相，認出入面嘅日文字再查。認字喺手機入面做，相唔會傳出去。": ("點相機按鈕可以拍照或選照片，辨識裡面的日文字再查。辨識在手機裡進行，照片不會傳出去。", "Tap the camera button to take or choose a photo and look up the Japanese in it. The text is read on your phone; the photo isn't sent anywhere."),
+        "好": ("好", "OK"),
+        "撳相入面或者下面嘅字就可以查字典。用兩隻手指可以放大張相。認錯咗可以撳鉛筆改。": ("點照片裡或下面的字就可以查字典。用兩根手指可以放大照片。辨識錯了可以點鉛筆修改。", "Tap a word in the photo or below to look it up. Pinch to zoom in. Use the pencil to correct mistakes."),
     ]
 }
