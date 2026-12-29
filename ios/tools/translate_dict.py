@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Translate JMdict's common meanings into Chinese, once, with Claude's half-price batches → dict-zh.tsv.
+"""Translate JMdict's meanings into Chinese, once, with Claude's half-price batches → dict-zh.tsv.
 
   python3 ios/tools/translate_dict.py /tmp/JMdict_e.gz --todo                     how much is left, no cost
   python3 ios/tools/translate_dict.py /tmp/JMdict_e.gz --limit 200                try 200 words, prints the real cost
   python3 ios/tools/translate_dict.py /tmp/JMdict_e.gz --max-usd 14               the rest; stops before going over
+  … --all --model claude-sonnet-5-6                                               the less common words too (build 75)
   python3 ios/tools/translate_dict.py /tmp/JMdict_e.gz --collect msgbatch_…       pick up a batch after an interruption
 
 Needs `pip install anthropic`, and a key in ANTHROPIC_API_KEY or in the Mac's Keychain (service jpyue-dict).
@@ -47,11 +48,11 @@ def client():
     return anthropic.Anthropic()
 
 
-def todo(es):
-    """common words, the most useful first, each with its meanings that have no Chinese yet"""
+def todo(es, every=False):
+    """common words (or every word), the most useful first, each with its meanings that have no Chinese yet"""
     zh = B.load_zh()
     out = []
-    for e in sorted((e for e in es if B.is_common(e)), key=B.score):
+    for e in sorted((e for e in es if every or B.is_common(e)), key=B.score):
         lines, pos = [], []
         word, reading = (e['k'] or e['r'])[0][0], e['r'][0][0]
         for n, s in enumerate(e['s'], 1):
@@ -88,6 +89,7 @@ def collect(c, batch_id, keys, model):
         for l in ''.join(x.text for x in m.content if x.type == 'text').splitlines():
             k, eq, v = l.strip().partition('=')
             if not eq or k not in keys: continue
+            if v.count('|') == 1: v += '|'   # the mainland's left out: the same as Hong Kong's
             why = problem(v.strip())
             if why: bad[k] = f'{why}: {v}'
             else: good[k] = [x.strip().replace('羣', '群') for x in v.split('|')]
@@ -103,11 +105,12 @@ def collect(c, batch_id, keys, model):
 def main():
     a = argparse.ArgumentParser()
     a.add_argument('jmdict'); a.add_argument('--todo', action='store_true'); a.add_argument('--collect')
+    a.add_argument('--all', action='store_true', help='not only the common words')
     a.add_argument('--limit', type=int, help='words, picked at random'); a.add_argument('--max-usd', type=float)
     a.add_argument('--model', default='claude-opus-5-6', choices=PRICE)
     a.add_argument('--usd-per-meaning', type=float, help='measured on a trial run; needed with --max-usd')
     o = a.parse_args()
-    work = todo(B.load(o.jmdict)[1])
+    work = todo(B.load(o.jmdict)[1], o.all)
     n = sum(map(len, work))
     print(f'{len(work)} words, {n} meanings to translate')
     if o.todo: return

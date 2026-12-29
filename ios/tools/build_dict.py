@@ -104,8 +104,8 @@ def main():
                 for i, t in enumerate(ts): terms[t] = min(terms.get(t, 99), 2 * n + (i > 0))
         db.execute('INSERT INTO entry VALUES(?,?,?)', (e['id'], sc, '\n'.join(['\x1f'.join(head), *lines])))
         db.executemany('INSERT OR IGNORE INTO form VALUES(?,?)', [(norm(x[0]), e['id']) for x in e['k'] + e['r']])
-        # looking up by meaning: rare words only add noise
-        if sc < 150: db.executemany('INSERT INTO gloss VALUES(?,?,?)', [(t, e['id'], n) for t, n in terms.items()])
+        # looking up by meaning: rare words are found in Chinese only, in English they add noise
+        db.executemany('INSERT INTO gloss VALUES(?,?,?)', [(t, e['id'], n) for t, n in terms.items() if sc < 150 or re.search('[\u4e00-\u9fff]', t)])
     db.executemany('INSERT INTO meta VALUES(?,?)', [('date', date), ('words', str(len(es))), ('zh', str(used))])
     db.commit(); db.execute('VACUUM'); db.close()
     print(f'{date}: {len(es)} words, {used} meanings in Chinese ({zh_common} of {common_senses} common ones), {os.path.getsize(out) / 1e6:.1f} MB')
