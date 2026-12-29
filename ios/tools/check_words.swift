@@ -41,5 +41,17 @@ for (w, k, pos, want) in forms {
 }
 let kuru = Conjugate.table(word: "来る", kana: "くる", pos: "vk")!
 if kuru.rows[1].plain?.kana != "こない" || kuru.rows[0].polite?.kana != "きます" || kuru.rows[1].plain?.text != "来ない" { bad += 1; print("✗ 来る") }
-print(bad == 0 ? "all \(taps.count + forms.count + 1) OK" : "\(bad) problems")
+// examples, kanji and pitch accent, from the files beside dict.sqlite
+let dir = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent()
+let full = DictDB(URL(fileURLWithPath: CommandLine.arguments[1]), examples: dir.appendingPathComponent("examples.sqlite"), kanji: dir.appendingPathComponent("kanji.sqlite"))
+func shape(_ p: Pitch) -> String { p.morae.indices.map { (p.high($0) ? "H" : "L") + (p.drop == $0 + 1 ? "↓" : "") }.joined() }
+for (q, want) in [("橋", "LH↓"), ("箸", "H↓L"), ("食べる", "LH↓L"), ("学校", "LHHH"), ("今日", "H↓L"), ("日本", "LH↓L"), ("飛行機", "LH↓LL")] {
+    let e = await full.search(q).words[0], p = await full.pitch(e).first
+    if p.map(shape) != want { bad += 1; print("✗ pitch \(q): want \(want), got \(p.map(shape) ?? "-")") }
+}
+let taberu = await full.search("食べる").words[0]
+if await full.examples(taberu.id).count != 3 { bad += 1; print("✗ examples of 食べる") }
+let ks = await full.kanji(in: "食事する")
+if ks.map(\.c) != ["食", "事"] || ks[0].paths.count != 9 || !ks[0].kun.contains("た.べる") { bad += 1; print("✗ kanji \(ks.map(\.c))") }
+print(bad == 0 ? "all \(taps.count + forms.count + 10) OK" : "\(bad) problems")
 exit(bad == 0 ? 0 : 1)

@@ -511,5 +511,25 @@ enum StringTable {
         // build 72
         "例句同翻譯來自 Tatoeba 網站嘅義工，以 CC BY 2.0 FR 授權；每句都有編號同作者，撳入去可以睇原文。部分中文翻譯由簡體轉做繁體。": ("例句和翻譯來自 Tatoeba 網站的義工，以 CC BY 2.0 FR 授權；每句都有編號和作者，點進去可以看原文。部分中文翻譯由簡體轉為繁體。", "Example sentences and translations come from volunteers at Tatoeba, under CC BY 2.0 FR. Each one shows its number and author, with a link to the original. Some Chinese translations were converted from simplified to traditional characters."),
         "Tatoeba 網頁": ("Tatoeba 網頁", "Tatoeba website"),
+        // build 73
+        "漢字": ("漢字", "Kanji"),
+        "音讀": ("音讀", "On"),
+        "訓讀": ("訓讀", "Kun"),
+        "音調：%@": ("音調：%@", "Pitch accent: %@"),
+        "平板型": ("平板型", "flat"),
+        "頭高型": ("頭高型", "drops after 1st"),
+        "中高型": ("中高型", "drops in the middle"),
+        "尾高型": ("尾高型", "drops after the end"),
+        "%@ 劃": ("%@ 劃", "%@ strokes"),
+        "日本小學 %@ 年級": ("日本小學 %@ 年級", "Japanese school grade %@"),
+        "日本中學常用漢字": ("日本中學常用漢字", "Japanese secondary school"),
+        "睇筆順": ("看筆順", "Show stroke order"),
+        "再寫一次": ("再寫一次", "Write it again"),
+        "漢字嘅音讀、訓讀同年級來自 KANJIDIC2，同 JMdict 一樣屬於 EDRDG，以 CC BY-SA 4.0 授權。": ("漢字的音讀、訓讀和年級來自 KANJIDIC2，和 JMdict 一樣屬於 EDRDG，以 CC BY-SA 4.0 授權。", "Kanji readings and grades come from KANJIDIC2, which like JMdict belongs to EDRDG, under CC BY-SA 4.0."),
+        "KANJIDIC 網頁": ("KANJIDIC 網頁", "KANJIDIC website"),
+        "筆順圖來自 KanjiVG，© Ulrich Apel，以 CC BY-SA 3.0 授權；呢度加咗動畫。": ("筆順圖來自 KanjiVG，© Ulrich Apel，以 CC BY-SA 3.0 授權；這裡加了動畫。", "Stroke order drawings come from KanjiVG, © Ulrich Apel, under CC BY-SA 3.0; animated here."),
+        "KanjiVG 網頁": ("KanjiVG 網頁", "KanjiVG website"),
+        "音調係東京口音，以 CC BY-SA 4.0 授權。": ("音調是東京口音，以 CC BY-SA 4.0 授權。", "Pitch accents are those of Tokyo, under CC BY-SA 4.0."),
+        "Kanjium 網頁": ("Kanjium 網頁", "Kanjium website"),
     ]
 }

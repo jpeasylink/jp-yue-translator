@@ -147,6 +147,8 @@ struct DictEntryView: View {
     @State private var card: SRSCard?
     @State private var askRemove = false
     @State private var examples: [DictExample] = []
+    @State private var kanji: [DictKanji] = []
+    @State private var pitch: [Pitch] = []
 
     var body: some View {
         ScrollView {
@@ -167,8 +169,12 @@ struct DictEntryView: View {
                         }
                     }
                     if entry.common { DictTag(t: L("常用")) }
+                    if !pitch.isEmpty {
+                        Flow(spacing: 14) { ForEach(pitch, id: \.self) { PitchView(p: $0) } }.padding(.top, 4)
+                    }
                 }
                 ForEach(Array(entry.senses.enumerated()), id: \.offset) { n, s in sense(n + 1, s) }
+                    .textSelection(.enabled)   // only here: selectable text takes the taps of what is around it
                 if Me.lang != .en, entry.senses.contains(where: { $0.zh == nil }) {
                     Text(L("未有中文解釋嘅意思會顯示英文。")).font(.footnote).foregroundStyle(Theme.muted)
                 }
@@ -177,6 +183,10 @@ struct DictEntryView: View {
                     Text(L("例句")).font(.headline).padding(.top, 6)
                     ForEach(examples) { example($0) }
                 }
+                if !kanji.isEmpty {
+                    Text(L("漢字")).font(.headline).padding(.top, 6)
+                    ForEach(kanji) { KanjiCard(k: $0) }
+                }
                 if !others.isEmpty {
                     Text(L("亦可能係")).font(.headline).padding(.top, 6)
                     ForEach(others) { e in NavigationLink(value: e) { DictRow(e: e) }.buttonStyle(.plain) }
@@ -184,12 +194,15 @@ struct DictEntryView: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .textSelection(.enabled)
         }
         .background(Theme.bg.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { card = DictSaved.card(entry) }
-        .task { examples = await DictDB.shared.examples(entry.id) }
+        .task {
+            pitch = await DictDB.shared.pitch(entry)
+            examples = await DictDB.shared.examples(entry.id)
+            kanji = await DictDB.shared.kanji(in: entry.title)
+        }
         .onDisappear { model.speaker.stop() }
         .confirmationDialog(L("取消收藏？呢個詞嘅溫習進度會一齊刪除。"), isPresented: $askRemove, titleVisibility: .visible) {
             Button(L("取消收藏"), role: .destructive) { card = DictSaved.toggle(entry) }
@@ -254,6 +267,17 @@ struct DictAboutView: View {
                 Text(L("例句同翻譯來自 Tatoeba 網站嘅義工，以 CC BY 2.0 FR 授權；每句都有編號同作者，撳入去可以睇原文。部分中文翻譯由簡體轉做繁體。"))
                 Link(L("Tatoeba 網頁"), destination: URL(string: "https://tatoeba.org")!)
                 Link("CC BY 2.0 FR", destination: URL(string: "https://creativecommons.org/licenses/by/2.0/fr/")!)
+                Text("KANJIDIC2").font(.title2.weight(.bold)).padding(.top, 10)
+                Text(L("漢字嘅音讀、訓讀同年級來自 KANJIDIC2，同 JMdict 一樣屬於 EDRDG，以 CC BY-SA 4.0 授權。"))
+                Link(L("KANJIDIC 網頁"), destination: URL(string: "https://www.edrdg.org/wiki/index.php/KANJIDIC_Project")!)
+                Text("KanjiVG").font(.title2.weight(.bold)).padding(.top, 10)
+                Text(L("筆順圖來自 KanjiVG，© Ulrich Apel，以 CC BY-SA 3.0 授權；呢度加咗動畫。"))
+                Link(L("KanjiVG 網頁"), destination: URL(string: "https://kanjivg.tagaini.net")!)
+                Link("CC BY-SA 3.0", destination: URL(string: "https://creativecommons.org/licenses/by-sa/3.0/")!)
+                Text("Kanjium").font(.title2.weight(.bold)).padding(.top, 10)
+                Text("The pitch accent notation, verb particle data, phonetics, homonyms and other additions or modifications to EDICT, KANJIDIC or KRADFILE were provided by Uros O. through his free database.")
+                Text(L("音調係東京口音，以 CC BY-SA 4.0 授權。"))
+                Link(L("Kanjium 網頁"), destination: URL(string: "https://github.com/mifunetoshiro/kanjium")!)
             }
             .font(.subheadline)
             .padding(16)

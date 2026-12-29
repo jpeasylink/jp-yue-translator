@@ -77,19 +77,63 @@ struct DictExample: Identifiable, Hashable {
     }
 }
 
+/// a kanji with its readings and strokes (build 73)
+struct DictKanji: Identifiable, Hashable {
+    let c, on, kun: String
+    let strokes, grade: Int
+    let en: String
+    /// one SVG path per stroke, in writing order, on a 109 × 109 square; empty: no drawing
+    let paths: [String]
+    var id: String { c }
+}
+
+/// Tokyo pitch accent: which morae of a reading are high (build 73)
+struct Pitch: Hashable {
+    let morae: [String]
+    /// 0: never drops; n: drops after the nth mora
+    let drop: Int
+    init(_ kana: String, _ drop: Int) {
+        var m: [String] = []
+        for c in kana { if "ゃゅょぁぃぅぇぉゎャュョァィゥェォヮ".contains(c), !m.isEmpty { m[m.count - 1].append(c) } else { m.append(String(c)) } }
+        morae = m
+        self.drop = drop
+    }
+    func high(_ i: Int) -> Bool { drop == 1 ? i == 0 : i > 0 && (drop == 0 || i < drop) }
+}
+
 actor DictDB {
-    static let shared = DictDB(Bundle.main.url(forResource: "dict", withExtension: "sqlite"), examples: Bundle.main.url(forResource: "examples", withExtension: "sqlite"))
+    static let shared = DictDB(Bundle.main.url(forResource: "dict", withExtension: "sqlite"), examples: Bundle.main.url(forResource: "examples", withExtension: "sqlite"),
+                               kanji: Bundle.main.url(forResource: "kanji", withExtension: "sqlite"))
     private var db: OpaquePointer?
 
-    init(_ url: URL?, examples: URL? = nil) {
+    init(_ url: URL?, examples: URL? = nil, kanji: URL? = nil) {
         if let url { sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) }
-        if let examples {
+        for (u, name) in [(examples, "x"), (kanji, "k")] {
+            guard let u else { continue }
             var st: OpaquePointer?
-            sqlite3_prepare_v2(db, "ATTACH DATABASE ? AS x", -1, &st, nil)
-            sqlite3_bind_text(st, 1, examples.path, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            sqlite3_prepare_v2(db, "ATTACH DATABASE ? AS \(name)", -1, &st, nil)
+            sqlite3_bind_text(st, 1, u.path, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
             sqlite3_step(st)
             sqlite3_finalize(st)
         }
+    }
+
+    func kanji(in word: String) -> [DictKanji] {
+        var seen = Set<Character>()
+        return word.filter { Furigana.isKanji($0) && seen.insert($0).inserted }.flatMap { c in
+            rows("SELECT c, ony, kun, strokes, grade, en, paths FROM k.kanji WHERE c=?", [String(c)]) {
+                DictKanji(c: Self.str($0, 0), on: Self.str($0, 1), kun: Self.str($0, 2), strokes: Int(sqlite3_column_int64($0, 3)), grade: Int(sqlite3_column_int64($0, 4)),
+                          en: Self.str($0, 5), paths: Self.list(Self.str($0, 6)))
+            }
+        }
+    }
+    private static func list(_ s: String) -> [String] { s.isEmpty ? [] : s.components(separatedBy: "\n") }
+
+    /// the accents of the word's main reading, the usual one first
+    func pitch(_ e: DictEntry) -> [Pitch] {
+        rows("SELECT a FROM k.accent WHERE entry=? AND r=?", [e.id, e.reading]) { Self.str($0, 0) }
+            .flatMap { $0.components(separatedBy: ",").compactMap(Int.init) }.map { Pitch(e.reading, $0) }
+            .filter { $0.drop <= $0.morae.count }
     }
 
     func examples(_ entry: Int) -> [DictExample] {
