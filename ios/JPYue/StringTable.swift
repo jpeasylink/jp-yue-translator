@@ -508,5 +508,8 @@ enum StringTable {
         "受身形（被動）": ("受身形（被動）", "Passive"),
         "使役形": ("使役形", "Causative"),
         "使役受身形": ("使役受身形", "Causative passive"),
+        // build 72
+        "例句同翻譯來自 Tatoeba 網站嘅義工，以 CC BY 2.0 FR 授權；每句都有編號同作者，撳入去可以睇原文。部分中文翻譯由簡體轉做繁體。": ("例句和翻譯來自 Tatoeba 網站的義工，以 CC BY 2.0 FR 授權；每句都有編號和作者，點進去可以看原文。部分中文翻譯由簡體轉為繁體。", "Example sentences and translations come from volunteers at Tatoeba, under CC BY 2.0 FR. Each one shows its number and author, with a link to the original. Some Chinese translations were converted from simplified to traditional characters."),
+        "Tatoeba 網頁": ("Tatoeba 網頁", "Tatoeba website"),
     ]
 }

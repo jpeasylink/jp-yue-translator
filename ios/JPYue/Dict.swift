@@ -63,12 +63,39 @@ struct DictResult {
     var isEmpty: Bool { words.isEmpty && meanings.isEmpty }
 }
 
+/// an example sentence from Tatoeba (build 72); ja has its [readings]
+struct DictExample: Identifiable, Hashable {
+    let id: Int
+    let ja, yue, zh, en, by: String
+    /// what it means in the user's language; Chinese is not there for every sentence
+    var meaning: String {
+        switch Me.choice {
+        case .en: return en.isEmpty ? Strs.script(zh.isEmpty ? yue : zh) : en
+        case .hk: return [yue, zh, en].first { !$0.isEmpty } ?? ""
+        case .tw, .cn: return zh.isEmpty ? en.isEmpty ? Strs.script(yue) : en : Strs.script(zh)
+        }
+    }
+}
+
 actor DictDB {
-    static let shared = DictDB(Bundle.main.url(forResource: "dict", withExtension: "sqlite"))
+    static let shared = DictDB(Bundle.main.url(forResource: "dict", withExtension: "sqlite"), examples: Bundle.main.url(forResource: "examples", withExtension: "sqlite"))
     private var db: OpaquePointer?
 
-    init(_ url: URL?) {
+    init(_ url: URL?, examples: URL? = nil) {
         if let url { sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) }
+        if let examples {
+            var st: OpaquePointer?
+            sqlite3_prepare_v2(db, "ATTACH DATABASE ? AS x", -1, &st, nil)
+            sqlite3_bind_text(st, 1, examples.path, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            sqlite3_step(st)
+            sqlite3_finalize(st)
+        }
+    }
+
+    func examples(_ entry: Int) -> [DictExample] {
+        rows("SELECT e.id, e.ja, e.yue, e.zh, e.en, e.by FROM x.word w JOIN x.ex e ON e.id=w.ex WHERE w.entry=? ORDER BY w.n", [entry]) {
+            DictExample(id: Int(sqlite3_column_int64($0, 0)), ja: Self.str($0, 1), yue: Self.str($0, 2), zh: Self.str($0, 3), en: Self.str($0, 4), by: Self.str($0, 5))
+        }
     }
 
     private func rows<T>(_ sql: String, _ args: [Any], _ read: (OpaquePointer) -> T?) -> [T] {

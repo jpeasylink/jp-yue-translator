@@ -146,6 +146,7 @@ struct DictEntryView: View {
     var others: [DictEntry] = []
     @State private var card: SRSCard?
     @State private var askRemove = false
+    @State private var examples: [DictExample] = []
 
     var body: some View {
         ScrollView {
@@ -172,6 +173,10 @@ struct DictEntryView: View {
                     Text(L("未有中文解釋嘅意思會顯示英文。")).font(.footnote).foregroundStyle(Theme.muted)
                 }
                 if let c = Conjugate.table(entry) { ConjugationView(table: c) }
+                if !examples.isEmpty {
+                    Text(L("例句")).font(.headline).padding(.top, 6)
+                    ForEach(examples) { example($0) }
+                }
                 if !others.isEmpty {
                     Text(L("亦可能係")).font(.headline).padding(.top, 6)
                     ForEach(others) { e in NavigationLink(value: e) { DictRow(e: e) }.buttonStyle(.plain) }
@@ -184,10 +189,30 @@ struct DictEntryView: View {
         .background(Theme.bg.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { card = DictSaved.card(entry) }
+        .task { examples = await DictDB.shared.examples(entry.id) }
         .onDisappear { model.speaker.stop() }
         .confirmationDialog(L("取消收藏？呢個詞嘅溫習進度會一齊刪除。"), isPresented: $askRemove, titleVisibility: .visible) {
             Button(L("取消收藏"), role: .destructive) { card = DictSaved.toggle(entry) }
         }
+    }
+
+    private func example(_ x: DictExample) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            let p = Furigana.parse(x.ja)
+            JaText(text: p.text, rb: p.pairs, size: 18)
+            Text(x.meaning).font(.subheadline).foregroundStyle(Theme.muted)
+            HStack {
+                CourseChip(t: L("播放"), icon: "play.fill") { model.speaker.speak(p.text, side: .jp, lang: .ja) }
+                CourseChip(t: L("慢速播放"), icon: "tortoise") { model.speaker.speak(p.text, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
+                Spacer()
+                // the licence asks for the source and author
+                Link("Tatoeba #\(String(x.id))" + (x.by.isEmpty ? "" : " " + x.by), destination: URL(string: "https://tatoeba.org/sentences/show/\(x.id)")!)
+                    .font(.caption2).foregroundStyle(Theme.faint).lineLimit(1)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func sense(_ n: Int, _ s: DictSense) -> some View {
@@ -225,6 +250,10 @@ struct DictAboutView: View {
                 Link(L("EDRDG 授權條款"), destination: URL(string: "https://www.edrdg.org/edrdg/license.html")!)
                 Link("CC BY-SA 4.0", destination: URL(string: "https://creativecommons.org/licenses/by-sa/4.0/")!)
                 Link(L("中文解釋資料"), destination: URL(string: "https://github.com/jpeasylink/jp-yue-translator")!)
+                Text("Tatoeba").font(.title2.weight(.bold)).padding(.top, 10)
+                Text(L("例句同翻譯來自 Tatoeba 網站嘅義工，以 CC BY 2.0 FR 授權；每句都有編號同作者，撳入去可以睇原文。部分中文翻譯由簡體轉做繁體。"))
+                Link(L("Tatoeba 網頁"), destination: URL(string: "https://tatoeba.org")!)
+                Link("CC BY 2.0 FR", destination: URL(string: "https://creativecommons.org/licenses/by/2.0/fr/")!)
             }
             .font(.subheadline)
             .padding(16)
