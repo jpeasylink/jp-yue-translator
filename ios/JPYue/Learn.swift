@@ -591,7 +591,7 @@ struct LearnView: View {
     }
 
     private func slow(_ ja: String) {
-        model.speaker.speak(ja, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6)
+        model.speaker.speak(ja, side: .jp, lang: .ja, slow: true)
     }
 
     private func small(_ t: String, icon: String? = nil, on: Bool = false, _ action: @escaping () -> Void) -> some View {

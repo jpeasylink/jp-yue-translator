@@ -221,7 +221,7 @@ struct DictEntryView: View {
             Text(x.meaning + (x.showsAI ? L("（AI 譯）") : "")).font(.subheadline).foregroundStyle(Theme.muted)
             HStack {
                 CourseChip(t: L("播放"), icon: "play.fill") { model.speaker.speak(p.text, side: .jp, lang: .ja) }
-                CourseChip(t: L("慢速播放"), icon: "tortoise") { model.speaker.speak(p.text, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
+                CourseChip(t: L("慢速播放"), icon: "tortoise") { model.speaker.speak(p.text, side: .jp, lang: .ja, slow: true) }
                 Spacer()
                 // the licence asks for the source and author
                 Link("Tatoeba #\(String(x.id))" + (x.by.isEmpty ? "" : " " + x.by), destination: URL(string: "https://tatoeba.org/sentences/show/\(x.id)")!)

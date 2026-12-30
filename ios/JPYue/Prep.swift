@@ -565,7 +565,7 @@ struct PrepView: View {
             // wraps onto a second line instead of scrolling sideways, so a swipe always turns the page
             Flow(spacing: 6) {
                     small(L("播放"), icon: "play.fill") { model.speaker.speak(l.ja, side: .jp, lang: .ja) }
-                    small(L("慢速播放"), icon: "tortoise") { model.speaker.speak(l.ja, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
+                    small(L("慢速播放"), icon: "tortoise") { model.speaker.speak(l.ja, side: .jp, lang: .ja, slow: true) }
                     if practice {
                         small(Shadow.button(mic.on == key, again: feedback[key] != nil), icon: Shadow.icon(mic.on == key), on: mic.on == key) {
                             feedback[key] = nil

@@ -714,7 +714,7 @@ struct FriendView: View {
     }
 
     private func play(_ ja: String, slow: Bool = false) {
-        model.speaker.speak(ja, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * (slow ? 0.6 : level.rateFactor))
+        model.speaker.speak(ja, side: .jp, lang: .ja, rate: slow ? nil : Float(UserDefaults.standard.num(K.rate, 0.5)) * level.rateFactor, slow: slow)
     }
 
     private func chip(_ t: String, icon: String, _ action: @escaping () -> Void) -> some View {

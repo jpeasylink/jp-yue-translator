@@ -138,7 +138,7 @@ struct StuckCardView: View {
             HStack(spacing: 6) {
                 CourseChip(t: L("播放"), icon: "play.fill") { model.speaker.speak(p.text, side: .jp, lang: .ja) }
                 CourseChip(t: L("慢速播放"), icon: "tortoise") {
-                    model.speaker.speak(p.text, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6)
+                    model.speaker.speak(p.text, side: .jp, lang: .ja, slow: true)
                 }
             }
         }

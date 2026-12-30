@@ -200,7 +200,7 @@ struct JaCard: View {
             if !yue.isEmpty { Text(yue).font(.subheadline).foregroundStyle(Theme.muted) }
             Flow(spacing: 6) {
                 CourseChip(t: L("播放"), icon: "play.fill") { model.speaker.speak(p.text, side: .jp, lang: .ja) }
-                CourseChip(t: L("慢速播放"), icon: "tortoise") { model.speaker.speak(p.text, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * 0.6) }
+                CourseChip(t: L("慢速播放"), icon: "tortoise") { model.speaker.speak(p.text, side: .jp, lang: .ja, slow: true) }
                 if shadow {
                     CourseChip(t: Shadow.button(mic.on == "s", again: said != nil), icon: Shadow.icon(mic.on == "s"), on: mic.on == "s") {
                         said = nil

@@ -259,6 +259,7 @@ enum AudioRoute {
 final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     private let synth = AVSpeechSynthesizer()
     private var done: (() -> Void)?
+    private let slowly = SlowSpeech()
 
     override init() {
         super.init()
@@ -278,20 +279,40 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
     /// side: who it is read to (decides the speaker in AirPods mode); lang: its language (default: that side's)
     /// then: called when it has finished speaking (not when it is stopped)
+    /// slow: at 60% of the speed set in 設定, whatever the voice (see SlowSpeech); `then` is not called
     /// toOther: a translation read out on the translate page for the other person (may go to the speaker, see AudioRoute)
-    func speak(_ text: String, side: Side, lang: Lang? = nil, rate: Float? = nil, toOther: Bool = false, then: (() -> Void)? = nil) {
+    func speak(_ text: String, side: Side, lang: Lang? = nil, rate: Float? = nil, slow: Bool = false, toOther: Bool = false, then: (() -> Void)? = nil) {
         guard !text.isEmpty else { then?(); return }
         try? AudioRoute.configure(speakFor: side, toOther: toOther)
-        done = nil
-        synth.stopSpeaking(at: .immediate)
+        stop()
+        let v = voice(for: lang ?? side.lang)
+        let r = rate ?? Float(UserDefaults.standard.num(K.rate, Double(AVSpeechUtteranceDefaultSpeechRate)))
+        if slow {
+            slowly.make(text, voice: v, rate: r) { [weak self] url in
+                guard let self else { return }
+                if let url, let p = try? AVAudioPlayer(contentsOf: url) {
+                    p.enableRate = true
+                    p.rate = SlowSpeech.speed
+                    p.play()
+                    self.player = p
+                } else {
+                    // no sound to slow down: the slowest the voice itself goes
+                    let u = AVSpeechUtterance(string: text)
+                    u.voice = v
+                    u.rate = AVSpeechUtteranceMinimumSpeechRate
+                    self.synth.speak(u)
+                }
+            }
+            return
+        }
         done = then
         let u = AVSpeechUtterance(string: text)
-        u.voice = voice(for: lang ?? side.lang)
-        u.rate = rate ?? Float(UserDefaults.standard.num(K.rate, Double(AVSpeechUtteranceDefaultSpeechRate)))
+        u.voice = v
+        u.rate = r
         synth.speak(u)
     }
 
-    func stop() { done = nil; synth.stopSpeaking(at: .immediate); player?.stop() }
+    func stop() { done = nil; slowly.cancel(); synth.stopSpeaking(at: .immediate); player?.stop() }
 
     private var player: AVAudioPlayer?
     /// play back the recording of what someone said
