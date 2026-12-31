@@ -24,7 +24,9 @@ struct RubyText: UIViewRepresentable {
 
     /// room on each side for a reading wider than its kanji at the start or end of a line: the label is this much
     /// wider than the view on both sides, and the text is indented by it, so the reading is drawn, not cut off (build 28)
-    private var pad: CGFloat { size * 0.75 }
+    private var pad: CGFloat { z * 0.75 }
+    /// the size as drawn (larger on an iPad)
+    private var z: CGFloat { size * Pad.k }
 
     final class Box: UIView {
         let label = UILabel()
@@ -100,15 +102,15 @@ struct RubyText: UIViewRepresentable {
         ps.firstLineHeadIndent = pad
         ps.headIndent = pad
         ps.tailIndent = -pad
-        if !anns.isEmpty { ps.minimumLineHeight = size * 1.9 }
+        if !anns.isEmpty { ps.minimumLineHeight = z * 1.9 }
         ps.lineBreakMode = .byWordWrapping
         // build 65: Japanese is set in a Japanese font, marked as Japanese. With the system font, iOS (set to Chinese)
         // filled each kanji from whichever Chinese font had it: 経 and 営 came from two different fonts, and Core Text
         // then laid the reading of 経営 out as two pieces with a gap between the kanji. One font for the whole word
         // keeps it in one piece, and Japanese marks (、。「」) take their Japanese shape and place.
-        let jaFont = Self.jaFont(size)
+        let jaFont = Self.jaFont(z)
         let jaLang = NSAttributedString.Key(kCTLanguageAttributeName as String)
-        var base: [NSAttributedString.Key: Any] = [.font: onlyGiven ? UIFont.systemFont(ofSize: size) : jaFont, .foregroundColor: color, .paragraphStyle: ps]
+        var base: [NSAttributedString.Key: Any] = [.font: onlyGiven ? UIFont.systemFont(ofSize: z) : jaFont, .foregroundColor: color, .paragraphStyle: ps]
         if !onlyGiven { base[jaLang] = "ja" }
         // pieces that must stay together: a kanji run with its reading, a run of Latin letters or digits, or one character
         // each piece also keeps where it starts in the text (UTF-16), for tint and underline

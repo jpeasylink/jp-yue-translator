@@ -7,6 +7,7 @@ struct JPYueApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(model)
+                .padRoot()
                 .preferredColorScheme(.dark)
                 .task { Server.warmUp() }
         }
@@ -31,6 +32,7 @@ struct ContentView: View {
     @AppStorage(K.flat) private var flat = false
     @AppStorage(K.speak) private var autoSpeak = true
     @AppStorage(K.topic) private var topic = "general"
+    @Environment(\.pad) private var pad
     @State private var showSettings = false
     @State private var showHistory = false
     @State private var showDict = ProcessInfo.processInfo.environment["DICT_QUERY"] != nil
@@ -60,7 +62,7 @@ struct ContentView: View {
         }
         .onChange(of: myLang) { _, _ in model.stopMic(); model.speaker.stop() }
         .sheet(isPresented: $showSettings) { SettingsView() }
-        .sheet(isPresented: $showHistory) { HistoryView() }
+        .sheet(isPresented: $showHistory) { HistoryView().presentationSizing(.page) }
         .fullScreenCover(isPresented: $showDict) { DictView() }
         .onChange(of: scenePhase) { _, ph in if ph == .active { model.jumpToEnd += 1 } }
         .onAppear { if Server.needsKey && page == 0 && !home { showSettings = true } }
@@ -105,19 +107,22 @@ struct ContentView: View {
     private func hideKeyboard() { UIApplication.shared.hideKeyboard() }
 
     private var translator: some View {
-        VStack(spacing: 0) {
+        // build 81: an iPad on its side with both halves upright puts them beside each other
+        let layout = beside ? AnyLayout(SideBySide()) : AnyLayout(VStackLayout(spacing: 0))
+        return layout {
             // build 42: upside down, the other person's mic sits top-left: keep a strip above it for 「‹ 主頁」
-            HalfView(side: .jp)
+            HalfView(side: .jp, beside: beside)
                 .padding(.bottom, flat || model.topTyping ? 0 : 50)
                 .rotationEffect(.degrees(flat || model.topTyping ? 0 : 180))
             controls
-            HalfView(side: .hk)
+            HalfView(side: .hk, beside: beside)
         }
         .background(Theme.bg.ignoresSafeArea())
         .overlay(alignment: .topLeading) {
-            PageButton(title: L("主頁")) { goHome() }.padding(.leading, 14).padding(.top, 10)
+            PageButton(title: L("主頁")) { goHome() }.padding(.leading, 14).padding(.top, beside ? 8 : 10).clearOfWindowButtons()
         }
     }
+    private var beside: Bool { pad == .wide && flat }
 
     private var controls: some View {
         VStack(spacing: 6) {
@@ -148,6 +153,8 @@ struct ContentView: View {
                     .multilineTextAlignment(.center).frame(maxWidth: .infinity)
             }
         }
+        // beside each other, this bar is at the top: room for 「‹ 主頁」
+        .padding(.leading, beside ? 110 : 0)
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(Theme.bg)
     }
@@ -165,6 +172,8 @@ struct ContentView: View {
 
 struct HalfView: View {
     let side: Side
+    /// the halves are beside each other (iPad on its side)
+    var beside = false
     @EnvironmentObject var model: AppModel
     @State private var input = ""
     @State private var focused = false
@@ -256,6 +265,7 @@ struct HalfView: View {
             }
         }
         .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
+        .readable(900)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.surface)
         .onChange(of: focused) { _, _ in reportTyping() }
@@ -291,8 +301,8 @@ struct HalfView: View {
             .font(.caption).foregroundStyle(Theme.muted)
         }
         // when the top half is upright, its header sits under the "會話準備 ›" button: leave room for it
-        .padding(.trailing, side == .jp && (flatHeader || model.topTyping) ? 120 : 0)
-        .padding(.leading, side == .jp && (flatHeader || model.topTyping) ? 86 : 0)
+        .padding(.trailing, side == .jp && !beside && (flatHeader || model.topTyping) ? 120 : 0)
+        .padding(.leading, side == .jp && !beside && (flatHeader || model.topTyping) ? 86 : 0)
     }
 
     private var inputBar: some View {
@@ -468,7 +478,7 @@ struct HalfView: View {
             // the other person's words, translated big
             VStack(alignment: .leading, spacing: 6) {
                 Text(m.out.isEmpty ? "…" : m.out)
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.system(size: Pad.on ? 30 : 24, weight: .semibold))
                     .foregroundStyle(m.done ? .white : Theme.muted)
                 ruby(m.src, isJa: m.srcLang == .ja, m, size: 15, white: 0.62)
                 if m.done && !m.guess.isEmpty {

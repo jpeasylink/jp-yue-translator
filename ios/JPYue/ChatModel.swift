@@ -38,6 +38,7 @@ struct ChatModelBar: View {
             .pickerStyle(.segmented)
         }
         .padding(.horizontal, 16).padding(.vertical, 6)
+        .readable()
         .background(Theme.bg)
     }
 }

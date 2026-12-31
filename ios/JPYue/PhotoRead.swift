@@ -139,15 +139,18 @@ struct PhotoReadView: View {
     @State private var hit: JaText.Hit?
     @State private var picked: [[CGPoint]] = []
     @State private var editing: PhotoText?
+    @Environment(\.pad) private var pad
 
     enum Phase { case reading, done, failed }
 
     var body: some View {
         GeometryReader { g in
-            VStack(spacing: 0) {
+            // build 81: an iPad on its side has the photo on the left, the text on the right
+            let layout = pad == .wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            layout {
                 PhotoCanvas(image: photo.image, marks: texts.flatMap(\.marks).map(\.quad), picked: picked, onTap: tapped)
                     .id(photo.id)
-                    .frame(height: g.size.height * 0.5)
+                    .frame(width: pad == .wide ? g.size.width * 0.58 : nil, height: pad == .wide ? nil : g.size.height * 0.5)
                     .clipped()
                     .overlay { if state == .reading { ProgressView(L("認緊字")).padding(16).background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 12)) } }
                     .accessibilityLabel(L("相片"))
@@ -167,6 +170,7 @@ struct PhotoReadView: View {
                         }
                     }
                     .padding(16)
+                    .readable()
                 }
             }
         }

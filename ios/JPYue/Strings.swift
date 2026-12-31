@@ -86,7 +86,7 @@ func L(_ t: LText) -> String {
         }
         s = out
     }
-    return Strs.script(s)
+    return Pad.words(Strs.script(s))
 }
 
 enum Strs {

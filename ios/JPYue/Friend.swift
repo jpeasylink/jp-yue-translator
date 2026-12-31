@@ -519,6 +519,7 @@ struct FriendView: View {
                         Color.clear.frame(height: 1).id("end")
                     }
                     .padding(16)
+                    .readable()
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .contentShape(Rectangle())
                     .onTapGesture { typing = false }
@@ -544,6 +545,7 @@ struct FriendView: View {
                             .font(.footnote).foregroundStyle(Theme.muted).tint(accent).fixedSize()
                     }
                         .padding(.horizontal, 16).padding(.bottom, 6)
+                        .readable()
                         .background(Theme.bg)
                 }
             }
@@ -762,6 +764,7 @@ struct FriendView: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
+        .readable()
         .background(.bar)
     }
 

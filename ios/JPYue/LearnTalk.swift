@@ -60,6 +60,8 @@ struct LearnTalkList: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12)
                         .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+                        // beside the conversation (iPad): which one is open
+                        .overlay { if lm.talk?.id == t.id { RoundedRectangle(cornerRadius: 12).stroke(Theme.accent(.jp), lineWidth: 2) } }
                         .foregroundStyle(.white)
                     }
                     .accessibilityElement(children: .combine)

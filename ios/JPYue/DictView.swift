@@ -10,6 +10,9 @@ struct DictView: View {
     @State private var searched = ""
     @State private var focused = false
     @State private var path = NavigationPath()
+    @Environment(\.pad) private var pad
+    /// the word in the right column (iPad on its side)
+    @State private var sel: DictEntry?
     @State private var saved: [DictEntry] = []
     @StateObject private var cm = CourseModel()
     /// PHOTO_TEST: a picture file, for the simulator
@@ -17,23 +20,16 @@ struct DictView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    if q.isEmpty { hints; savedList }
-                    else if found.isEmpty && searched == q {
-                        Text(L("搵唔到「\(q)」。字典只可以查單字，整句請用「翻譯」。")).font(.subheadline).foregroundStyle(Theme.muted).padding(.top, 20)
+            Group {
+                // build 81: an iPad on its side shows the word beside the list
+                if pad == .wide {
+                    PadColumns(width: 400) { list } right: {
+                        if let e = sel { DictEntryView(entry: e, inColumn: true) { sel = $0 }.id(e.id) }
+                        else { PadEmpty(icon: "character.book.closed.ja", text: L("揀左邊嘅詞，呢度會顯示解釋、讀音同例句。")) }
                     }
-                    if !q.isEmpty {
-                        section(L("日文詞"), found.words)
-                        section(L("按意思搵"), found.meanings)
-                    }
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+                } else { list }
             }
-            .scrollDismissesKeyboard(.immediately)
             .background(Theme.bg.ignoresSafeArea())
-            .safeAreaInset(edge: .top, spacing: 0) { box }
             .navigationTitle(L("字典"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -56,10 +52,33 @@ struct DictView: View {
             guard !Task.isCancelled else { return }
             found = r
             searched = q
+            // the best match is shown at once beside the list
+            if !q.isEmpty { sel = r.words.first ?? r.meanings.first }
         }
         .task(id: cm.cards.count) { saved = await DictDB.shared.entries(DictSaved.ids(cm.cards)) }
         // with saved words the page opens on them, not on the keyboard
         .onAppear { if q.isEmpty, DictSaved.ids(cm.cards).isEmpty { focused = true } }
+    }
+
+    private var list: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                if q.isEmpty { hints; savedList }
+                else if found.isEmpty && searched == q {
+                    Text(L("搵唔到「\(q)」。字典只可以查單字，整句請用「翻譯」。")).font(.subheadline).foregroundStyle(Theme.muted).padding(.top, 20)
+                }
+                if !q.isEmpty {
+                    section(L("日文詞"), found.words)
+                    section(L("按意思搵"), found.meanings)
+                }
+            }
+            .padding(16)
+            .readable()
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .scrollDismissesKeyboard(.immediately)
+        .background(Theme.bg.ignoresSafeArea())
+        .safeAreaInset(edge: .top, spacing: 0) { box }
     }
 
     private var box: some View {
@@ -76,6 +95,7 @@ struct DictView: View {
         .padding(.leading, 12).padding(.trailing, 4)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
         .padding(.horizontal, 16).padding(.vertical, 8)
+        .readable()
         .background(Theme.bg)
     }
 
@@ -110,7 +130,9 @@ struct DictView: View {
         if !es.isEmpty {
             Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted).padding(.top, 6)
             ForEach(es) { e in
-                NavigationLink(value: e) { DictRow(e: e) }.buttonStyle(.plain)
+                if pad == .wide {
+                    Button { focused = false; model.speaker.stop(); sel = e } label: { DictRow(e: e, on: sel?.id == e.id) }.buttonStyle(.plain)
+                } else { NavigationLink(value: e) { DictRow(e: e) }.buttonStyle(.plain) }
             }
         }
     }
@@ -118,11 +140,12 @@ struct DictView: View {
 
 struct DictRow: View {
     let e: DictEntry
+    var on = false
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(e.title).font(Font(RubyText.jaFont(20))).foregroundStyle(.white)
-                if e.title != e.reading { Text(e.reading).font(Font(RubyText.jaFont(14))).foregroundStyle(Theme.muted) }
+                Text(e.title).font(Font(RubyText.jaFont(20 * Pad.k))).foregroundStyle(.white)
+                if e.title != e.reading { Text(e.reading).font(Font(RubyText.jaFont(14 * Pad.k))).foregroundStyle(Theme.muted) }
                 Spacer(minLength: 0)
                 if e.common { DictTag(t: L("常用")) }
             }
@@ -132,6 +155,7 @@ struct DictRow: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay { if on { RoundedRectangle(cornerRadius: 12).stroke(Theme.accent(.jp), lineWidth: 2) } }
         .contentShape(Rectangle())
     }
 }
@@ -149,6 +173,9 @@ struct DictEntryView: View {
     let entry: DictEntry
     /// other words it could be, when it was tapped in a sentence
     var others: [DictEntry] = []
+    /// beside the list: the next word opens in the same place
+    var inColumn = false
+    var onPick: (DictEntry) -> Void = { _ in }
     @State private var card: SRSCard?
     @State private var askRemove = false
     @State private var examples: [DictExample] = []
@@ -159,7 +186,7 @@ struct DictEntryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 8) {
-                    if entry.kana { Text(entry.reading).font(Font(RubyText.jaFont(34))) }
+                    if entry.kana { Text(entry.reading).font(Font(RubyText.jaFont(34 * Pad.k))) }
                     else { RubyText(text: entry.word, rb: [[entry.word, entry.reading]], size: 34, color: .white) }
                     let others = (entry.kana ? entry.words : Array(entry.words.dropFirst())) + entry.readings.dropFirst()
                     if !others.isEmpty {
@@ -194,10 +221,14 @@ struct DictEntryView: View {
                 }
                 if !others.isEmpty {
                     Text(L("亦可能係")).font(.headline).padding(.top, 6)
-                    ForEach(others) { e in NavigationLink(value: e) { DictRow(e: e) }.buttonStyle(.plain) }
+                    ForEach(others) { e in
+                        if inColumn { Button { onPick(e) } label: { DictRow(e: e) }.buttonStyle(.plain) }
+                        else { NavigationLink(value: e) { DictRow(e: e) }.buttonStyle(.plain) }
+                    }
                 }
             }
             .padding(16)
+            .readable()
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .background(Theme.bg.ignoresSafeArea())
@@ -286,6 +317,7 @@ struct DictAboutView: View {
             }
             .font(.subheadline)
             .padding(16)
+            .readable()
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .background(Theme.bg.ignoresSafeArea())

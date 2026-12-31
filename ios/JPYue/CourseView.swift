@@ -8,21 +8,29 @@ struct CourseView: View {
     @StateObject private var cm = CourseModel()
     @State private var level = ""
     @State private var path: [CourseRoute] = []
+    @Environment(\.pad) private var pad
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    top
-                    levelPicker
-                    levelHeader
-                    ForEach(Syllabus.lessons[shown] ?? []) { l in lessonRow(l) }
-                    NavigationLink(value: CourseRoute.about) {
-                        Label(L("關於呢個課程／資料來源"), systemImage: "info.circle").font(.footnote).foregroundStyle(Theme.muted)
+            Group {
+                // build 81: an iPad on its side has the levels and topics on the left, the lessons on the right
+                if pad == .wide {
+                    PadColumns {
+                        ScrollView { VStack(alignment: .leading, spacing: 14) { top; levelPicker }.padding(16) }
+                    } right: {
+                        ScrollView { VStack(alignment: .leading, spacing: 14) { lessons }.padding(16).readable() }.id(shown)
                     }
-                    .padding(.top, 6)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            top
+                            levelPicker
+                            lessons
+                        }
+                        .padding(16)
+                        .readable()
+                    }
                 }
-                .padding(16)
             }
             .background(Theme.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
@@ -40,6 +48,15 @@ struct CourseView: View {
             }
         }
         .onAppear { if level.isEmpty { level = cm.progress.start } }
+    }
+
+    @ViewBuilder private var lessons: some View {
+        levelHeader
+        ForEach(Syllabus.lessons[shown] ?? []) { l in lessonRow(l) }
+        NavigationLink(value: CourseRoute.about) {
+            Label(L("關於呢個課程／資料來源"), systemImage: "info.circle").font(.footnote).foregroundStyle(Theme.muted)
+        }
+        .padding(.top, 6)
     }
 
     private var shown: String { level.isEmpty ? cm.progress.start : level }
@@ -284,6 +301,7 @@ struct LessonView: View {
                 if !cm.msg.isEmpty { Text(cm.msg).font(.footnote).foregroundStyle(Theme.warn) }
             }
             .padding(16)
+            .readable(960)
         }
         .background(Theme.bg.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
@@ -314,9 +332,9 @@ struct LessonView: View {
     }
 
     private func vocab(_ c: LessonContent) -> some View {
-        LazyVStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(L("\(c.vocab.count) 個生字。撳「播放生字」聽讀音，撳「跟讀練習」練發音。")).font(.footnote).foregroundStyle(Theme.muted)
-            ForEach(c.vocab) { w in wordCard(w) }
+            CardList { ForEach(c.vocab) { w in wordCard(w) } }
             if !c.extra.isEmpty {
                 Button { withAnimation { showExtra.toggle() } } label: {
                     HStack {
@@ -329,7 +347,7 @@ struct LessonView: View {
                 if showExtra {
                     Text(L("同呢課主題有關、達到呢級程度要識嘅字。學完喺「練習」揀「延伸生字練習」，做完會加入溫習卡。"))
                         .font(.footnote).foregroundStyle(Theme.muted)
-                    ForEach(c.extra) { w in wordCard(w) }
+                    CardList { ForEach(c.extra) { w in wordCard(w) } }
                 }
             }
             if cm.busy == lesson.id + "+" {
@@ -384,15 +402,17 @@ struct LessonView: View {
 
     private func examples(_ c: LessonContent) -> some View {
         let all = c.grammar.flatMap { g in g.ex.map { (g.p, $0) } } + c.vocab.compactMap { w in w.ex.ja.isEmpty ? nil : (w.id, w.ex) }
-        return LazyVStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 10) {
             Text(L("全課 \(all.count) 句例句，每句都可以播放、慢速播放同跟讀練習。")).font(.footnote).foregroundStyle(Theme.muted)
-            ForEach(Array(all.enumerated()), id: \.offset) { _, x in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(x.0).font(.caption).foregroundStyle(Theme.faint)
-                    JaCard(ja: x.1.ja, yue: x.1.yue, size: 18)
+            CardList {
+                ForEach(Array(all.enumerated()), id: \.offset) { _, x in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(x.0).font(.caption).foregroundStyle(Theme.faint)
+                        JaCard(ja: x.1.ja, yue: x.1.yue, size: 18)
+                    }
+                    .padding(12)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
                 }
-                .padding(12)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
             }
         }
     }
@@ -570,6 +590,7 @@ struct ReviewView: View {
                 }
             }
             .padding(16)
+            .readable()
         }
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle(L("溫習"))
@@ -629,6 +650,7 @@ struct LevelTestView: View {
                 if !cm.msg.isEmpty { Text(cm.msg).font(.footnote).foregroundStyle(Theme.warn) }
             }
             .padding(16)
+            .readable()
         }
         .background(Theme.bg.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
@@ -653,10 +675,11 @@ struct CourseAbout: View {
                 • 每課嘅生字、文法解釋、例句、練習同每級測驗，已經預先寫好放喺 app 入面，一開就有，冇網都睇得，唔使用 AI。
                 • 「＋ 多 15 個生字」同「叫 AI 出一份新測驗」係額外功能，要上網叫 AI 寫\(Server.isOn ? "，會計入每日 AI 用量" : "，會用你喺設定入嘅 API key")。
                 • 內容由 AI 老師編寫同檢查過（讀音、重複生字、文法點、答案），但都可能有錯，有懷疑請再查字典。
-                • 所有學習記錄（進度、分數、溫習卡）只存喺部機，跟 iPhone 備份走，app 唔會自己刪。
+                • 所有學習記錄（進度、分數、溫習卡）只存喺部機，跟 \(Pad.on ? "iPad" : "iPhone") 備份走，app 唔會自己刪。
                 """).font(.subheadline).foregroundStyle(Theme.muted)
             }
             .padding(16)
+            .readable()
         }
         .background(Theme.bg.ignoresSafeArea())
     }
@@ -672,7 +695,7 @@ struct MixedText: View {
             let p = Furigana.parse(s)
             RubyText(text: p.text, rb: p.pairs, size: size, color: color, onlyGiven: true)
         } else {
-            Text(s).font(.system(size: size)).foregroundStyle(Color(color))
+            Text(s).font(.system(size: size * Pad.k)).foregroundStyle(Color(color))
         }
     }
 }

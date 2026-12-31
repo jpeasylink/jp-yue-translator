@@ -321,9 +321,16 @@ struct LearnView: View {
     @State private var revealed: Set<String> = []
     @State private var level = LearnLevel.current
     private let accent = Theme.accent(.jp)
+    @Environment(\.pad) private var pad
 
     var body: some View {
         NavigationStack {
+            // build 81: an iPad on its side keeps the saved conversations beside the open one
+            HStack(spacing: 0) {
+            if pad == .wide {
+                ScrollView { LearnTalkList(lm: lm) { stopAll(); lm.open($0) }.padding(16) }.frame(width: 340)
+                Rectangle().fill(Color.white.opacity(0.1)).frame(width: 1).ignoresSafeArea(edges: .bottom)
+            }
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
@@ -331,10 +338,11 @@ struct LearnView: View {
                         if lm.talk == nil { topicPicker } else { chat }
                         if !lm.msg.isEmpty { Text(lm.msg).font(.footnote).foregroundStyle(Theme.warn) }
                         if lm.unanswered { small(L("再試一次"), icon: "arrow.clockwise") { Task { await lm.retry(model) } } }
-                        if lm.talk == nil { LearnTalkList(lm: lm) { stopAll(); lm.open($0) } }
+                        if lm.talk == nil, pad != .wide { LearnTalkList(lm: lm) { stopAll(); lm.open($0) } }
                         Color.clear.frame(height: 1).id("end")
                     }
                     .padding(16)
+                    .readable()
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .contentShape(Rectangle())
                     .onTapGesture { typing = false }
@@ -343,6 +351,7 @@ struct LearnView: View {
                 .onChange(of: lm.turns.count) { _, n in if n > 0 { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
                 // an earlier conversation opens at its end; the topics open at the top
                 .onChange(of: lm.talk?.id) { _, id in
+                    mic.cancel(model)   // the open one can be deleted from the list beside it
                     DispatchQueue.main.async { proxy.scrollTo(id == nil ? "top" : "end", anchor: id == nil ? .top : .bottom) }
                 }
                 .onAppear { if lm.talk != nil { DispatchQueue.main.async { proxy.scrollTo("end", anchor: .bottom) } } }
@@ -368,6 +377,7 @@ struct LearnView: View {
                     }
                 }
             }
+            }
             .safeAreaInset(edge: .top, spacing: 0) { ChatModelBar(key: ChatModel.learnKey, choices: ChatModel.learn) }
             .background(Theme.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
@@ -376,7 +386,7 @@ struct LearnView: View {
                 ToolbarItem(placement: .principal) { Text(L("語音對話練習")).font(.headline) }
                 ToolbarItem(placement: .topBarTrailing) {
                     // everything is saved already: this only leaves the conversation
-                    if !lm.topic.isEmpty { Button(L("其他對話")) { stopAll(); lm.leave() } }
+                    if !lm.topic.isEmpty { Button(pad == .wide ? L("新對話") : L("其他對話")) { stopAll(); lm.leave() } }
                 }
             }
         }
@@ -646,6 +656,7 @@ struct LearnView: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
+        .readable()
         .background(.bar)
     }
 

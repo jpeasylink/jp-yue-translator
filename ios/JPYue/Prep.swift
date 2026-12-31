@@ -361,70 +361,20 @@ struct PrepView: View {
     private let accent = Theme.accent(.hk)
     @FocusState private var typing: Bool
     @State private var viewH: CGFloat = 0
+    @Environment(\.pad) private var pad
 
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
+                HStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(L("主題：\(Prep.topicLabel)（喺翻譯頁上面揀）") + (UserDefaults.standard.str(K.note, "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : L("　＋補充資料")))
-                            .font(.caption).foregroundStyle(Theme.muted)
-                        TextField(L("你想問日本人乜嘢？例如：呢款有冇其他顏色？可唔可以留貨？"), text: $q, axis: .vertical)
-                            .lineLimit(2...5)
-                            .focused($typing)
-                            .padding(12)
-                            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
-                        HStack(spacing: 8) {
-                            Button {
-                                mic.toggle("q", locale: Me.lang.locale, model: model) { t in
-                                    if t.isEmpty { msg = L("聽唔到，再試一次或者打字。") } else { q = t; msg = "" }
-                                }
-                            } label: {
-                                Label(mic.on == "q" ? L("講完撳我") : L("講廣東話"), systemImage: mic.on == "q" ? "stop.fill" : "mic.fill")
-                                    .padding(.horizontal, 14).frame(height: 44)
-                                    .background(mic.on == "q" ? Color.yellow.opacity(0.85) : Theme.card, in: Capsule())
-                                    .foregroundStyle(mic.on == "q" ? .black : .white)
-                            }
-                            Button { typing = false; Task { await go() } } label: {
-                                Text(busy ? L("準備緊…（大約 10–30 秒）") : L("準備日文講法"))
-                                    .font(.body.weight(.semibold))
-                                    .frame(maxWidth: .infinity).frame(height: 44)
-                                    .background(accent, in: Capsule())
-                                    .foregroundStyle(.white)
-                            }
-                            .disabled(busy)
-                        }
-                        if mic.on == "q", !mic.live.isEmpty { Text(mic.live).font(.subheadline).foregroundStyle(.yellow) }
-                        if !msg.isEmpty { Text(msg).font(.footnote).foregroundStyle(Theme.warn) }
-
-                        if let c = cur { result(c).id("result") }
-
-                        Text(L("已儲存（離線都睇得）")).font(.headline).padding(.top, 8)
-                        if saved.isEmpty {
-                            Text(L("未有。準備好之後撳「儲存」。")).font(.footnote).foregroundStyle(Theme.muted)
-                        }
-                        ForEach(saved) { it in
-                            HStack {
-                                Button {
-                                    cur = it; q = it.q; feedback = [:]
-                                    withAnimation { proxy.scrollTo("result", anchor: .top) }
-                                } label: {
-                                    Text("\(it.q)（\(it.topic)）").lineLimit(1)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.horizontal, 12).frame(height: 42)
-                                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
-                                        .foregroundStyle(.white)
-                                }
-                                Button { confirmDelete = it } label: {
-                                    Image(systemName: "trash").frame(width: 42, height: 42)
-                                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
-                                        .foregroundStyle(Theme.muted)
-                                }
-                                .accessibilityLabel(L("刪除"))
-                            }
-                        }
+                        ask
+                        if pad != .wide, let c = cur { result(c).id("result") }
+                        savedList(proxy)
                     }
                     .padding(16)
+                    .readable()
                     // fill the screen, so a tap on any empty spot closes the keyboard (buttons still get their own taps)
                     .frame(maxWidth: .infinity, minHeight: viewH, alignment: .topLeading)
                     .contentShape(Rectangle())
@@ -448,6 +398,14 @@ struct PrepView: View {
                     }
                 }
                 .onChange(of: cur?.id) { _, _ in withAnimation { proxy.scrollTo("result", anchor: .top) } }
+                .frame(width: pad == .wide ? 420 : nil)
+                // build 81: an iPad on its side shows the answer beside the question
+                if pad == .wide {
+                    Rectangle().fill(Color.white.opacity(0.1)).frame(width: 1).ignoresSafeArea(edges: .bottom)
+                    if let c = cur { ScrollView { result(c).padding(16).readable() }.id(c.id) }
+                    else { PadEmpty(icon: "list.bullet.clipboard", text: L("準備好嘅日文講法會喺呢度顯示。")) }
+                }
+                }
             }
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle(L("會話準備"))
@@ -473,6 +431,65 @@ struct PrepView: View {
             }
             #endif
         }
+    }
+
+    @ViewBuilder private var ask: some View {
+            Text(L("主題：\(Prep.topicLabel)（喺翻譯頁上面揀）") + (UserDefaults.standard.str(K.note, "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : L("　＋補充資料")))
+                .font(.caption).foregroundStyle(Theme.muted)
+            TextField(L("你想問日本人乜嘢？例如：呢款有冇其他顏色？可唔可以留貨？"), text: $q, axis: .vertical)
+                .lineLimit(2...5)
+                .focused($typing)
+                .padding(12)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+            HStack(spacing: 8) {
+                Button {
+                    mic.toggle("q", locale: Me.lang.locale, model: model) { t in
+                        if t.isEmpty { msg = L("聽唔到，再試一次或者打字。") } else { q = t; msg = "" }
+                    }
+                } label: {
+                    Label(mic.on == "q" ? L("講完撳我") : L("講廣東話"), systemImage: mic.on == "q" ? "stop.fill" : "mic.fill")
+                        .padding(.horizontal, 14).frame(height: 44)
+                        .background(mic.on == "q" ? Color.yellow.opacity(0.85) : Theme.card, in: Capsule())
+                        .foregroundStyle(mic.on == "q" ? .black : .white)
+                }
+                Button { typing = false; Task { await go() } } label: {
+                    Text(busy ? L("準備緊…（大約 10–30 秒）") : L("準備日文講法"))
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity).frame(height: 44)
+                        .background(accent, in: Capsule())
+                        .foregroundStyle(.white)
+                }
+                .disabled(busy)
+            }
+            if mic.on == "q", !mic.live.isEmpty { Text(mic.live).font(.subheadline).foregroundStyle(.yellow) }
+            if !msg.isEmpty { Text(msg).font(.footnote).foregroundStyle(Theme.warn) }
+    }
+
+    @ViewBuilder private func savedList(_ proxy: ScrollViewProxy) -> some View {
+            Text(L("已儲存（離線都睇得）")).font(.headline).padding(.top, 8)
+            if saved.isEmpty {
+                Text(L("未有。準備好之後撳「儲存」。")).font(.footnote).foregroundStyle(Theme.muted)
+            }
+            ForEach(saved) { it in
+                HStack {
+                    Button {
+                        cur = it; q = it.q; feedback = [:]
+                        withAnimation { proxy.scrollTo("result", anchor: .top) }
+                    } label: {
+                        Text("\(it.q)（\(it.topic)）").lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12).frame(height: 42)
+                            .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+                            .foregroundStyle(.white)
+                    }
+                    Button { confirmDelete = it } label: {
+                        Image(systemName: "trash").frame(width: 42, height: 42)
+                            .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+                            .foregroundStyle(Theme.muted)
+                    }
+                    .accessibilityLabel(L("刪除"))
+                }
+            }
     }
 
     private func close() { mic.stop(model); onClose() }

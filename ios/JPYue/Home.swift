@@ -10,6 +10,8 @@ struct HomeView: View {
     let dict: () -> Void
     @State private var due = 0
     @State private var cont = ""
+    @Environment(\.pad) private var pad
+    @State private var height: CGFloat = 0
 
     var body: some View {
         ScrollView {
@@ -26,7 +28,7 @@ struct HomeView: View {
                     .padding(.top, 4)
                 }
                 .padding(.top, 8).padding(.bottom, 4)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: columns), spacing: gap) {
                     tile("bubble.left.and.bubble.right", L("翻譯"), L("面對面日文⇄廣東話即時翻譯"), lastConvo, Theme.accent(.jp)) { open(0) }
                     tile("list.bullet.clipboard", L("會話準備"), L("預先準備問題同對方可能嘅回答"), nil, nil) { open(1) }
                     tile("person.2.wave.2", L("語音對話練習"), L("揀場景，同 AI 老師用把聲做日文會話練習"), lastPractice, Theme.accent(.jp)) { open(2) }
@@ -37,10 +39,21 @@ struct HomeView: View {
                     tile("gearshape", L("設定"), Server.isOn ? L("語言、聲音同語速") : L("語言、API key、聲音同語速"), nil, nil) { settings() }
                 }
             }
-            .padding(16)
+            .padding(pad == .phone ? 16 : 28)
+            .readable(1240)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .background(Theme.bg.ignoresSafeArea())
         .onAppear(perform: refresh)
+    }
+
+    // iPad: 2 × 4 tiles upright, 4 × 2 on its side, tall enough to fill the screen
+    private var columns: Int { pad == .wide ? 4 : 2 }
+    private var gap: CGFloat { pad == .phone ? 12 : 18 }
+    private var tileHeight: CGFloat {
+        guard pad != .phone else { return 150 }
+        let rows = CGFloat(8 / columns)
+        return min(300, max(150, (height - 210 - gap * (rows - 1)) / rows - 40))
     }
 
     private var lastConvo: String? {
@@ -70,7 +83,7 @@ struct HomeView: View {
     private func tile(_ icon: String, _ name: String, _ desc: String, _ status: String?, _ tint: Color?, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: icon).font(.system(size: 28, weight: .regular)).foregroundStyle(tint ?? Theme.muted).frame(height: 34)
+                Image(systemName: icon).font(.system(size: pad == .phone ? 28 : 40, weight: .regular)).foregroundStyle(tint ?? Theme.muted).frame(height: pad == .phone ? 34 : 52)
                 Text(name).font(.title3.weight(.bold)).foregroundStyle(.white)
                 Text(desc).font(.footnote).foregroundStyle(Theme.muted)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
@@ -80,8 +93,8 @@ struct HomeView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
-            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: tileHeight, alignment: .topLeading)
+            .padding(pad == .phone ? 14 : 20)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
             .overlay(RoundedRectangle(cornerRadius: 18).stroke((tint ?? .white).opacity(tint == nil ? 0.08 : 0.35)))
         }
