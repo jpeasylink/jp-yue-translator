@@ -375,6 +375,8 @@ struct LessonView: View {
             if !w.ex.ja.isEmpty { JaCard(ja: w.ex.ja, yue: w.ex.yue, size: 17) }
             else { JaCard(ja: w.w, size: 17) }
         }
+        // two beside each other (iPad): the same height
+        .frame(maxWidth: Pad.on ? .infinity : nil, maxHeight: Pad.on ? .infinity : nil, alignment: .topLeading)
         .padding(12)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
     }
@@ -410,6 +412,7 @@ struct LessonView: View {
                         Text(x.0).font(.caption).foregroundStyle(Theme.faint)
                         JaCard(ja: x.1.ja, yue: x.1.yue, size: 18)
                     }
+                    .frame(maxWidth: Pad.on ? .infinity : nil, maxHeight: Pad.on ? .infinity : nil, alignment: .topLeading)
                     .padding(12)
                     .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
                 }

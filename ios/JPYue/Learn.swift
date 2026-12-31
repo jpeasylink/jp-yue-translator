@@ -377,8 +377,8 @@ struct LearnView: View {
                     }
                 }
             }
-            }
             .safeAreaInset(edge: .top, spacing: 0) { ChatModelBar(key: ChatModel.learnKey, choices: ChatModel.learn) }
+            }
             .background(Theme.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

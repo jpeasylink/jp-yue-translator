@@ -75,7 +75,6 @@ struct HistoryView: View {
                     }
                 }
             }
-            .readable(900)
             .searchable(text: $query, prompt: L("搜尋全部對話（日文／廣東話）"))
             .navigationTitle(L("對話記錄"))
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("完成")) { dismiss() } } }

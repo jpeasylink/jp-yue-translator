@@ -12,6 +12,8 @@ final class AppModel: ObservableObject {
     @Published var currentSummary = ""
     /// the other person (top half) is typing: show their half upright
     @Published var topTyping = false
+    /// I am typing in my half (iPad on its side: the keyboard leaves no room for both halves)
+    @Published var bottomTyping = false
     /// bumped when both halves should show the newest line: app opened or back from background, back on the 翻譯 page
     @Published var jumpToEnd = 0
     private var translating = false

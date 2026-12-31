@@ -64,6 +64,8 @@ struct ContentView: View {
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showHistory) { HistoryView().presentationSizing(.page) }
         .fullScreenCover(isPresented: $showDict) { DictView() }
+        // turning the iPad gives the lists another height: back to the newest line
+        .onChange(of: pad) { _, _ in model.jumpToEnd += 1 }
         .onChange(of: scenePhase) { _, ph in if ph == .active { model.jumpToEnd += 1 } }
         .onAppear { if Server.needsKey && page == 0 && !home { showSettings = true } }
     }
@@ -112,17 +114,20 @@ struct ContentView: View {
         return layout {
             // build 42: upside down, the other person's mic sits top-left: keep a strip above it for 「‹ 主頁」
             HalfView(side: .jp, beside: beside)
-                .padding(.bottom, flat || model.topTyping ? 0 : 50)
+                .padding(.bottom, flat || model.topTyping || pad == .wide ? 0 : 50)
                 .rotationEffect(.degrees(flat || model.topTyping ? 0 : 180))
+                .frame(height: onlyMine ? 0 : nil).opacity(onlyMine ? 0 : 1).allowsHitTesting(!onlyMine)
             controls
             HalfView(side: .hk, beside: beside)
         }
         .background(Theme.bg.ignoresSafeArea())
         .overlay(alignment: .topLeading) {
-            PageButton(title: L("主頁")) { goHome() }.padding(.leading, 14).padding(.top, beside ? 8 : 10).clearOfWindowButtons()
+            PageButton(title: L("主頁")) { goHome() }.padding(.leading, 14).padding(.top, beside || onlyMine ? 8 : 10).clearOfWindowButtons()
         }
     }
     private var beside: Bool { pad == .wide && flat }
+    /// the other person's half steps aside while I type (iPad on its side, halves facing each other)
+    private var onlyMine: Bool { pad == .wide && !flat && model.bottomTyping }
 
     private var controls: some View {
         VStack(spacing: 6) {
@@ -153,8 +158,8 @@ struct ContentView: View {
                     .multilineTextAlignment(.center).frame(maxWidth: .infinity)
             }
         }
-        // beside each other, this bar is at the top: room for 「‹ 主頁」
-        .padding(.leading, beside ? 110 : 0)
+        // beside each other, or while I type, this bar is at the top: room for 「‹ 主頁」
+        .padding(.leading, beside || onlyMine ? 110 : 0)
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(Theme.bg)
     }
@@ -236,6 +241,10 @@ struct HalfView: View {
                 // because it only scrolled when a line was added. Now it also goes to the newest line then.
                 .onAppear { toEnd(proxy) }
                 .onChange(of: model.jumpToEnd) { _, _ in toEnd(proxy) }
+                // the iPad keyboard takes half the screen: keep the newest line in sight above it
+                .onChange(of: focused) { _, _ in if Pad.on { toEnd(proxy) } }
+                // the other half was put away while I typed: back at the newest line
+                .onChange(of: model.bottomTyping) { _, on in if Pad.on && side == .jp && !on { toEnd(proxy) } }
                 .onChange(of: editing?.id) { _, id in
                     if let id { withAnimation { proxy.scrollTo(id, anchor: .bottom) } }
                 }
@@ -282,7 +291,7 @@ struct HalfView: View {
 
     /// the top half turns upright while the other person types, so they can take the phone and use the keyboard
     private func reportTyping() {
-        if side == .jp { model.topTyping = !useSoft && (focused || editing != nil) }
+        if side == .jp { model.topTyping = !useSoft && (focused || editing != nil) } else { model.bottomTyping = focused || editing != nil }
     }
 
     private var header: some View {
@@ -301,7 +310,7 @@ struct HalfView: View {
             .font(.caption).foregroundStyle(Theme.muted)
         }
         // when the top half is upright, its header sits under the "會話準備 ›" button: leave room for it
-        .padding(.trailing, side == .jp && !beside && (flatHeader || model.topTyping) ? 120 : 0)
+        .padding(.trailing, side == .jp && !Pad.on && (flatHeader || model.topTyping) ? 120 : 0)
         .padding(.leading, side == .jp && !beside && (flatHeader || model.topTyping) ? 86 : 0)
     }
 
