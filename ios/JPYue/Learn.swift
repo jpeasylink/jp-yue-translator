@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: 學日文 — chat with an AI tutor in Japanese on any topic; what the mic heard is shown as it was,
 // and every answer gets a check: what was wrong, the right way to say it (build 29); 程度 picker (build 52)
 
-struct LearnFeedback: Equatable {
+struct LearnFeedback: Codable, Equatable {
     var ok = false
     /// pieces of what I said that look wrong or misheard
     var wrong: [String] = []
@@ -12,8 +12,8 @@ struct LearnFeedback: Equatable {
     var yue = ""
 }
 
-struct LearnTurn: Identifiable, Equatable {
-    let id = UUID()
+struct LearnTurn: Codable, Identifiable, Equatable {
+    var id = UUID()
     var tutor: Bool
     var ja: String
     var rb: [[String]]? = nil
@@ -21,6 +21,8 @@ struct LearnTurn: Identifiable, Equatable {
     var feedback: LearnFeedback? = nil
     /// the AI model that wrote it (tutor lines)
     var model: String? = nil
+    /// my answer was typed, not said
+    var typed: Bool? = nil
 }
 
 // MARK: 程度 (build 52): how hard the tutor talks, N5 to N1 or 進階
@@ -79,15 +81,15 @@ enum Learn {
         turns.suffix(10).map { ($0.tutor ? "Tutor: " : "Learner: ") + $0.ja }.joined(separator: "\n")
     }
 
-    static var intro: String { """
+    static func intro(_ level: LearnLevel) -> String { """
     You are a friendly Japanese conversation partner for a \(Me.lang.english) speaker who is learning Japanese.
-    \(LearnLevel.current.prompt)
+    \(level.prompt)
     Always end your turn with a question so the conversation keeps going. Stay on the topic.
     All "yue" fields are for the learner and must be in \(Me.lang.writing).
     """ }
 
-    static func startPrompt(topic: String) -> String {
-        intro + """
+    static func startPrompt(topic: String, level: LearnLevel) -> String {
+        intro(level) + """
 
         Topic (given in \(Me.lang.english)): \(topic)
         Start the conversation.
@@ -96,11 +98,11 @@ enum Learn {
         """
     }
 
-    static func answerPrompt(topic: String, turns: [LearnTurn], said: String, typed: Bool) -> String {
+    static func answerPrompt(topic: String, turns: [LearnTurn], said: String, typed: Bool, level: LearnLevel) -> String {
         let source = typed
             ? "The learner typed this answer."
             : "The learner said this answer aloud; it is EXACTLY what speech recognition heard (no punctuation). Words that look odd, wrong or out of place were most likely mispronounced, so treat them as pronunciation mistakes."
-        return intro + """
+        return intro(level) + """
 
         Topic (given in \(Me.lang.english)): \(topic)
         The conversation so far:
@@ -123,8 +125,8 @@ enum Learn {
         """
     }
 
-    static func hintPrompt(topic: String, turns: [LearnTurn]) -> String {
-        intro + """
+    static func hintPrompt(topic: String, turns: [LearnTurn], level: LearnLevel) -> String {
+        intro(level) + """
 
         Topic (given in \(Me.lang.english)): \(topic)
         The conversation so far:
@@ -173,33 +175,58 @@ enum Learn {
 
 @MainActor
 final class LearnModel: ObservableObject {
-    @Published var topic = ""
-    @Published var turns: [LearnTurn] = []
+    /// one for the whole app: a conversation is still there after going to 主頁 and back
+    static let shared = LearnModel()
+
+    /// the conversation on screen; nil = choosing a topic
+    @Published private(set) var talk: LearnTalk?
+    @Published private(set) var saved: [LearnTalk] = LearnTalks.all()
     @Published var hints: [PrepLine] = []
-    @Published var busy = false
+    /// the conversation the AI is working on; it may have been left meanwhile
+    @Published private(set) var busyIn: UUID?
     @Published var msg = ""
+    /// the page is on screen: a reply that comes after it was left is kept but not read out
+    var active = false
+
+    var topic: String { talk?.topic ?? "" }
+    var turns: [LearnTurn] { talk?.turns ?? [] }
+    var level: LearnLevel { talk.flatMap { LearnLevel(rawValue: $0.level) } ?? LearnLevel.current }
+    var busy: Bool { busyIn != nil }
+    var busyHere: Bool { busyIn != nil && busyIn == talk?.id }
+    /// the AI still owes a line (the call failed, or the App was closed)
+    var unanswered: Bool { !busy && talk != nil && turns.last?.tutor != true }
 
     func start(_ t: String, model: AppModel) async {
         let t = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !busy else { return }
         guard !t.isEmpty else { msg = L("請先打或者揀個題目。"); return }
-        topic = t; turns = []; hints = []
-        let ai = Learn.model
-        await run(model) {
-            let j = try Learn.json(try await Learn.ask(Learn.startPrompt(topic: t), model: ai, stub: Learn.stubStartOrEmpty))
-            try await self.addTutor(j["reply"], by: ai, model: model)
+        let n = LearnTalk(topic: t, level: LearnLevel.current.rawValue)
+        talk = n; hints = []
+        await begin(n, model)
+    }
+
+    /// the tutor's first line; the conversation is saved once there is one
+    private func begin(_ n: LearnTalk, _ model: AppModel) async {
+        let ai = Learn.model, level = self.level
+        await run(n.id) {
+            let j = try Learn.json(try await Learn.ask(Learn.startPrompt(topic: n.topic, level: level), model: ai, stub: Learn.stubStartOrEmpty))
+            try await self.addTutor(j["reply"], to: n.id, by: ai, level: level, model: model)
         }
     }
 
     func answer(_ said: String, typed: Bool, model: AppModel) async {
         let said = said.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !said.isEmpty, !busy else { return }
-        let before = turns
-        turns.append(LearnTurn(tutor: false, ja: said))
-        let idx = turns.count - 1
+        guard !said.isEmpty, !busy, let t = talk else { return }
+        let mine = LearnTurn(tutor: false, ja: said, typed: typed)
+        change(t.id) { $0.turns.append(mine) }
+        await check(mine, before: t.turns, in: t.id, model)
+    }
+
+    private func check(_ mine: LearnTurn, before: [LearnTurn], in id: UUID, _ model: AppModel) async {
         hints = []
-        let ai = Learn.model
-        await run(model) {
-            let j = try Learn.json(try await Learn.ask(Learn.answerPrompt(topic: self.topic, turns: before, said: said, typed: typed), model: ai, stub: Learn.stubAnswerOrEmpty))
+        let ai = Learn.model, level = self.level, topic = self.topic, said = mine.ja
+        await run(id) {
+            let j = try Learn.json(try await Learn.ask(Learn.answerPrompt(topic: topic, turns: before, said: said, typed: mine.typed ?? false, level: level), model: ai, stub: Learn.stubAnswerOrEmpty))
             if let f = j["feedback"] as? [String: Any] {
                 var fb = LearnFeedback()
                 fb.ok = f["ok"] as? Bool ?? false
@@ -208,35 +235,65 @@ final class LearnModel: ObservableObject {
                 fb.fixed = p.text
                 fb.fixedRb = await Furigana.complete([(p.text, p.pairs)])[0]
                 fb.yue = f["yue"] as? String ?? ""
-                if idx < self.turns.count { self.turns[idx].feedback = fb }
+                self.change(id) { t in if let i = t.turns.firstIndex(where: { $0.id == mine.id }) { t.turns[i].feedback = fb } }
             }
-            try await self.addTutor(j["reply"], by: ai, model: model)
+            try await self.addTutor(j["reply"], to: id, by: ai, level: level, model: model)
         }
     }
 
+    /// ask again for the line that never came
+    func retry(_ model: AppModel) async {
+        guard unanswered, let t = talk else { return }
+        if let mine = t.turns.last { await check(mine, before: Array(t.turns.dropLast()), in: t.id, model) } else { await begin(t, model) }
+    }
+
     func hint() async {
-        guard !busy, !turns.isEmpty else { return }
-        await run(nil) {
-            let j = try Learn.json(try await Learn.ask(Learn.hintPrompt(topic: self.topic, turns: self.turns), stub: Learn.stubHintsOrEmpty))
+        guard !busy, let t = talk, !t.turns.isEmpty else { return }
+        let level = self.level
+        await run(t.id) {
+            let j = try Learn.json(try await Learn.ask(Learn.hintPrompt(topic: t.topic, turns: t.turns, level: level), stub: Learn.stubHintsOrEmpty))
             let ls = (j["hints"] as? [Any] ?? []).compactMap(Learn.line)
             let done = await Furigana.complete(ls.map { ($0.ja, $0.rb) })
+            guard self.talk?.id == t.id else { return }
             self.hints = ls.enumerated().map { PrepLine(ja: $0.element.ja, readings: done[$0.offset], yue: $0.element.yue) }
         }
     }
 
-    func reset() { topic = ""; turns = []; hints = []; msg = "" }
+    // MARK: saved conversations
 
-    private func addTutor(_ any: Any?, by ai: String, model: AppModel) async throws {
-        guard let l = Learn.line(any) else { throw ClaudeError.http(L("AI 冇回覆，再試一次")) }
-        let rb = await Furigana.complete([(l.ja, l.rb)])[0]
-        turns.append(LearnTurn(tutor: true, ja: l.ja, rb: rb, yue: l.yue, model: ai))
-        model.speaker.speak(l.ja, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * LearnLevel.current.rateFactor)
+    /// carry on with an earlier one
+    func open(_ t: LearnTalk) { talk = LearnTalks.load(t.id) ?? t; hints = []; msg = "" }
+    /// back to the topics and the list
+    func leave() { talk = nil; hints = []; msg = "" }
+    func delete(_ id: UUID) {
+        LearnTalks.delete(id)
+        saved.removeAll { $0.id == id }
+        if talk?.id == id { leave() }
     }
 
-    private func run(_ model: AppModel?, _ f: @escaping () async throws -> Void) async {
-        busy = true; msg = ""
-        defer { busy = false }
-        do { try await f() } catch { msg = L("出錯：\(error.localizedDescription)") }
+    /// change a conversation, on screen or already left, and save it. A deleted one stays deleted
+    private func change(_ id: UUID, _ f: (inout LearnTalk) -> Void) {
+        guard var t = talk?.id == id ? talk : LearnTalks.load(id) else { return }
+        f(&t)
+        t.last = Date()
+        if talk?.id == id { talk = t }
+        LearnTalks.save(t)
+        saved.removeAll { $0.id == id }
+        saved.insert(t, at: 0)
+    }
+
+    private func addTutor(_ any: Any?, to id: UUID, by ai: String, level: LearnLevel, model: AppModel) async throws {
+        guard let l = Learn.line(any) else { throw ClaudeError.http(L("AI 冇回覆，再試一次")) }
+        let rb = await Furigana.complete([(l.ja, l.rb)])[0]
+        change(id) { $0.turns.append(LearnTurn(tutor: true, ja: l.ja, rb: rb, yue: l.yue, model: ai)) }
+        guard active, talk?.id == id else { return }
+        model.speaker.speak(l.ja, side: .jp, lang: .ja, rate: Float(UserDefaults.standard.num(K.rate, 0.5)) * level.rateFactor)
+    }
+
+    private func run(_ id: UUID, _ f: @escaping () async throws -> Void) async {
+        busyIn = id; msg = ""
+        defer { busyIn = nil }
+        do { try await f() } catch { if talk?.id == id { msg = L("出錯：\(error.localizedDescription)") } }
     }
 }
 
@@ -252,10 +309,8 @@ extension Learn {
 
 struct LearnView: View {
     @EnvironmentObject var model: AppModel
-    var visible = true
     var onBack: () -> Void = {}
-    var onNext: () -> Void = {}
-    @StateObject private var lm = LearnModel()
+    @ObservedObject private var lm = LearnModel.shared
     @StateObject private var mic = PrepMic()
     @State private var topicText = ""
     @State private var typed = ""
@@ -272,8 +327,11 @@ struct LearnView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        if lm.topic.isEmpty { topicPicker } else { chat }
+                        Color.clear.frame(height: 0).id("top")
+                        if lm.talk == nil { topicPicker } else { chat }
                         if !lm.msg.isEmpty { Text(lm.msg).font(.footnote).foregroundStyle(Theme.warn) }
+                        if lm.unanswered { small(L("再試一次"), icon: "arrow.clockwise") { Task { await lm.retry(model) } } }
+                        if lm.talk == nil { LearnTalkList(lm: lm) { stopAll(); lm.open($0) } }
                         Color.clear.frame(height: 1).id("end")
                     }
                     .padding(16)
@@ -282,13 +340,18 @@ struct LearnView: View {
                     .onTapGesture { typing = false }
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: lm.turns.count) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+                .onChange(of: lm.turns.count) { _, n in if n > 0 { withAnimation { proxy.scrollTo("end", anchor: .bottom) } } }
+                // an earlier conversation opens at its end; the topics open at the top
+                .onChange(of: lm.talk?.id) { _, id in
+                    DispatchQueue.main.async { proxy.scrollTo(id == nil ? "top" : "end", anchor: id == nil ? .top : .bottom) }
+                }
+                .onAppear { if lm.talk != nil { DispatchQueue.main.async { proxy.scrollTo("end", anchor: .bottom) } } }
                 .onChange(of: lm.hints) { _, _ in
                     // new hints start hidden again (they reuse the keys h0, h1, h2)
                     revealed = revealed.filter { !$0.hasPrefix("h") }
                     withAnimation { proxy.scrollTo("end", anchor: .bottom) }
                 }
-                .onChange(of: lm.busy) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+                .onChange(of: lm.busyIn) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
                 .safeAreaInset(edge: .bottom) {
                     if !lm.topic.isEmpty { bottomBar } else if typing {
                         // our own 完成 bar above the keyboard (the system one does not show inside the page view)
@@ -310,21 +373,16 @@ struct LearnView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button(L("‹ 主頁")) { stopAll(); onBack() } }
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 3) {
-                        Text(L("語音對話練習")).font(.headline)
-                        PageDots(page: 2)
-                    }
-                }
+                ToolbarItem(placement: .principal) { Text(L("語音對話練習")).font(.headline) }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if lm.topic.isEmpty { Button(L("課程 ›")) { stopAll(); onNext() } }
-                    else { Button(L("換題目")) { stopAll(); lm.reset() } }
+                    // everything is saved already: this only leaves the conversation
+                    if !lm.topic.isEmpty { Button(L("其他對話")) { stopAll(); lm.leave() } }
                 }
             }
         }
-        .onDisappear { stopAll() }
-        .onChange(of: visible) { _, v in if !v { stopAll() } }
+        .onDisappear { lm.active = false; stopAll() }
         .onAppear {
+            lm.active = true
             #if DEBUG
             if ProcessInfo.processInfo.environment["LEARN_STUB"] == "1", lm.topic.isEmpty {
                 Task {
@@ -370,7 +428,7 @@ struct LearnView: View {
                         .foregroundStyle(mic.on == "topic" ? .black : .white)
                 }
                 Button { typing = false; Task { await lm.start(topicText, model: model) } } label: {
-                    Text(lm.busy ? L("開始緊…") : L("開始傾偈"))
+                    Text(L("開始傾偈"))
                         .font(.body.weight(.semibold))
                         .frame(maxWidth: .infinity).frame(height: 44)
                         .background(accent, in: Capsule())
@@ -388,6 +446,7 @@ struct LearnView: View {
                             .overlay(Capsule().stroke(Color.white.opacity(0.15)))
                             .foregroundStyle(.white)
                     }
+                    .disabled(lm.busy)
                 }
             }
         }
@@ -398,7 +457,7 @@ struct LearnView: View {
     private var chat: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(L("程度：\(level.name)　題目：\(lm.topic)")).font(.caption).foregroundStyle(Theme.muted)
+                Text(L("程度：\(lm.level.name)　題目：\(lm.topic)")).font(.caption).foregroundStyle(Theme.muted)
                 Spacer()
                 Toggle(L("顯示中文"), isOn: $showYue)
                     .font(.footnote).foregroundStyle(.white)
@@ -409,7 +468,7 @@ struct LearnView: View {
             ForEach(lm.turns) { t in
                 if t.tutor { tutorBubble(t) } else { myBubble(t) }
             }
-            if lm.busy { ProgressView().tint(.white).padding(.vertical, 4) }
+            if lm.busyHere { ProgressView().tint(.white).padding(.vertical, 4) }
             if !lm.hints.isEmpty {
                 Text(L("參考答法")).font(.headline).padding(.top, 4)
                 ForEach(Array(lm.hints.enumerated()), id: \.offset) { i, h in

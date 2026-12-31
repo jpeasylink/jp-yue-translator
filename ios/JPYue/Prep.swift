@@ -349,10 +349,7 @@ final class PrepMic: ObservableObject {
 
 struct PrepView: View {
     @EnvironmentObject var model: AppModel
-    /// this page is on screen (it stays alive while swiped away)
-    var visible = true
     var onClose: () -> Void = {}
-    var onNext: () -> Void = {}
     @StateObject private var mic = PrepMic()
     @State private var q = ""
     @State private var busy = false
@@ -457,13 +454,7 @@ struct PrepView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button(L("‹ 主頁")) { close() } }
-                ToolbarItem(placement: .topBarTrailing) { Button(L("語音對話練習 ›")) { mic.stop(model); onNext() } }
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 3) {
-                        Text(L("會話準備")).font(.headline)
-                        PageDots(page: 1)
-                    }
-                }
+                ToolbarItem(placement: .principal) { Text(L("會話準備")).font(.headline) }
             }
             .alert(L("刪除「\(confirmDelete?.q ?? "")」？"), isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
                 Button(L("刪除"), role: .destructive) {
@@ -474,7 +465,6 @@ struct PrepView: View {
             }
         }
         .onDisappear { mic.cancel(model) }
-        .onChange(of: visible) { _, v in if !v { mic.stop(model) } }
         .onAppear {
             #if DEBUG
             if ProcessInfo.processInfo.environment["PREP_STUB"] == "1", cur == nil {

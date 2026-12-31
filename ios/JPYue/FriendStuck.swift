@@ -26,11 +26,11 @@ struct FriendStuck: Codable, Identifiable, Equatable {
 
 extension Friend {
     /// tried: what had been said in Japanese before giving up, if anything
-    static func stuckPrompt(_ want: String, tried: String, lines: [FriendLine], level: LearnLevel) -> String {
-        let chat = transcript(Array(lines.suffix(4)))
+    static func stuckPrompt(_ want: String, tried: String, lines: [FriendLine], level: LearnLevel, mode: FriendMode) -> String {
+        let chat = transcript(Array(lines.suffix(4)), mode)
         return """
-        Someone whose own language is \(Me.lang.english) is learning Japanese by chatting with \(name), a Japanese-speaking friend, and does not know how to say something.
-        The chat so far ("You" is \(name), "Friend" is the learner):
+        Someone whose own language is \(Me.lang.english) is learning Japanese by chatting with \(mode == .friend ? "ハル, " : "")\(mode.partner), and does not know how to say something.
+        The chat so far ("You" is \(mode.name), "\(mode.them)" is the learner):
         <chat>
         \(chat)
         </chat>
@@ -40,9 +40,9 @@ extension Friend {
         </want>
         Their level is \(level == .adv ? "above JLPT N1" : "JLPT " + level.rawValue).
 
-        - "easy": how THEY can say it to \(name) now. Keep the meaning, not the wording: only words and grammar of their level or easier, rephrased or split into two short sentences if a direct translation would be too hard. Casual, as between friends, but correct and natural.
+        - "easy": how THEY can say it to \(mode.shown) now. Keep the meaning, not the wording: only words and grammar of their level or easier, rephrased or split into two short sentences if a direct translation would be too hard. \(mode.register), but correct and natural.\(mode == .polite ? " Use a 敬語 word only if it is within their level." : "")
         - "keys": the 2 or 3 words or patterns from "easy" they most likely lack, so that they can build the sentence themselves. Verbs and adjectives in dictionary form, patterns like 〜たことがある. "mean": a very short meaning in \(Me.lang.writing). Never the whole sentence.
-        - "native": how a native speaker would really say it to a friend. The same as "easy" if that is already it.
+        - "native": \(mode.nativeRegister). The same as "easy" if that is already it.
         - "easyMean", "nativeMean": what that Japanese sentence itself says, whole and faithful to its wording (not a copy of what they wanted to say, if it differs), in \(Me.lang.writing).
         In every "ja", "easy" and "native", \(Furigana.inlineRule)
         Reply with ONLY a JSON object: {"keys": [{"ja": "...", "mean": "..."}], "easy": "...", "easyMean": "...", "native": "...", "nativeMean": "..."}
@@ -68,11 +68,11 @@ enum StuckCards {
         CourseStore.write(cards, "srs.json")
         NotificationCenter.default.post(name: DictSaved.changed, object: nil)
     }
-    static func add(_ s: FriendStuck) {
+    static func add(_ s: FriendStuck, _ mode: FriendMode) {
         edit { cards in
             guard !cards.contains(where: { $0.id == "s:" + s.id.uuidString }) else { return }
             // from tomorrow: just now it is still fresh
-            cards.append(SRSCard(id: "s:" + s.id.uuidString, lesson: "", front: s.easy, back: s.want, extra: s.sameNative ? "" : s.native, due: Date().addingTimeInterval(86400)))
+            cards.append(SRSCard(id: "s:" + s.id.uuidString, lesson: "", front: s.easy, back: s.want + (mode == .polite ? L("（用敬語）") : ""), extra: s.sameNative ? "" : s.native, due: Date().addingTimeInterval(86400)))
         }
     }
     static func remove(_ s: FriendStuck) { edit { $0.removeAll { $0.id == "s:" + s.id.uuidString } } }
@@ -121,7 +121,7 @@ struct StuckCardView: View {
                 CourseChip(t: L("聽錯咗，重講"), icon: "arrow.counterclockwise", action: again)
                 CourseChip(t: fm.isSaved(s) ? L("已加入溫習") : L("加入溫習"), icon: fm.isSaved(s) ? "checkmark" : "plus") { fm.toggleSaved(s) }
             }
-            Text(L("諗好就撳「撳一下講嘢」，用日文同 \(Friend.name) 講。")).font(.footnote).foregroundStyle(.yellow)
+            Text(L("諗好就撳「撳一下講嘢」，用日文同 \(fm.mode.shown) 講。")).font(.footnote).foregroundStyle(.yellow)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

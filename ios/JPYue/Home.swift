@@ -29,8 +29,8 @@ struct HomeView: View {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                     tile("bubble.left.and.bubble.right", L("翻譯"), L("面對面日文⇄廣東話即時翻譯"), lastConvo, Theme.accent(.jp)) { open(0) }
                     tile("list.bullet.clipboard", L("會話準備"), L("預先準備問題同對方可能嘅回答"), nil, nil) { open(1) }
-                    tile("person.2.wave.2", L("語音對話練習"), L("揀場景，同 AI 老師用把聲做日文會話練習"), nil, nil) { open(2) }
-                    tile("face.smiling", L("日文朋友"), L("用日文同 AI 朋友閒聊，佢會記得你"), nil, nil) { open(4) }
+                    tile("person.2.wave.2", L("語音對話練習"), L("揀場景，同 AI 老師用把聲做日文會話練習"), lastPractice, Theme.accent(.jp)) { open(2) }
+                    tile("face.smiling", L("日文傾偈"), L("用日文同 AI 閒聊，可以揀朋友或者敬語，佢會記得你"), nil, nil) { open(4) }
                     tile("book.closed", L("日文課程"), L("N5 到 N1 同進階專題，生字、文法、練習"), courseLine, Theme.accent(.hk)) { open(3) }
                     tile("character.book.closed.ja", L("字典"), L("唔使上網查日文單字，有讀音同發聲"), nil, nil) { dict() }
                     tile("clock.arrow.circlepath", L("對話記錄"), L("按日期查看以往嘅翻譯對話"), nil, nil) { history() }
@@ -48,6 +48,10 @@ struct HomeView: View {
         let f = DateFormatter(); f.locale = Locale(identifier: Me.lang == .en ? "en_US" : "zh_Hant_HK")
         f.dateFormat = Calendar.current.isDateInToday(d) ? L("'今日' HH:mm") : L("M月d日 HH:mm")
         return L("上次對話：\(f.string(from: d))")
+    }
+
+    private var lastPractice: String? {
+        LearnModel.shared.saved.first.map { L("繼續：\($0.topic)") }
     }
 
     private var courseLine: String? {

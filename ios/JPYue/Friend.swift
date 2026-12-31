@@ -1,9 +1,9 @@
 import SwiftUI
 
-// MARK: 日文朋友 (build 67): an AI friend to chat with by voice, only in Japanese, who remembers earlier talks.
+// MARK: 日文傾偈 (build 67 as 日文朋友; two people since build 80, see FriendMode): an AI friend to chat with by voice, only in Japanese, who remembers earlier talks.
 // 語音對話練習 (Learn.swift) is a teacher who picks topics and corrects; this one just talks, and nothing is marked.
 //
-// Memory, all in one file on the phone:
+// Memory, one file on the phone for each of the two:
 // - lines: the chat itself, one endless thread. The last few, and any not yet noted, go with every message.
 // - about / talks: short notes the AI makes from the lines (who I am; what we talked about and when). Older lines are
 //   only known through these, so a message costs about the same after a year as on the first day.
@@ -53,14 +53,68 @@ struct FriendData: Codable, Equatable {
     }
 }
 
+/// build 80: who to talk to. Each has a memory of their own: they are two people
+enum FriendMode: String, CaseIterable, Identifiable {
+    /// ハル, a friend: タメ口
+    case friend
+    /// 佐藤さん, an acquaintance from work: です・ます and natural 敬語
+    case polite
+    var id: String { rawValue }
+    static let key = "friendMode"
+
+    /// in prompts / on the screen
+    var name: String { self == .friend ? "ハル" : "佐藤" }
+    var shown: String { self == .friend ? "ハル" : "佐藤さん" }
+    var label: String { self == .friend ? L("朋友") : L("敬語") }
+    /// the user's lines in the prompts
+    var them: String { self == .friend ? "Friend" : "Them" }
+    var simpler: String { self == .friend ? "ごめん、もっと簡単に言って。" : "すみません、もう少し簡単に言っていただけますか。" }
+    var file: String { self == .friend ? "friend" : "friend-polite" }
+    /// how the user talks to this person, for the help
+    var register: String {
+        self == .friend ? "Casual (タメ口), as between friends"
+            : "Polite (です・ます), as to someone they know from work"
+    }
+    var nativeRegister: String {
+        self == .friend ? "how a native speaker would really say it to a friend"
+            : "how a well-spoken native speaker would really say it to someone they know from work: です・ます, with 尊敬語 for what the other person does and 謙譲語 for what they do themselves wherever that is natural, never overdone or doubled (二重敬語)"
+    }
+
+    var persona: String {
+        switch self {
+        case .friend: "You are ハル, an AI and a close friend of the person you are talking to. You two chat by voice, for fun. You are warm, curious and a bit playful, with opinions of your own."
+        case .polite: "You are 佐藤, an AI. You talk with the person the way a courteous acquaintance from work does, someone from a company they deal with: you know each other, you get on well, and you always keep the distance and respect of 敬語. You two chat by voice. You are warm, attentive and calm, with opinions of your own that you put tactfully."
+        }
+    }
+    func language(_ l: LearnLevel) -> String {
+        switch self {
+        case .friend: return "Casual speech between friends (タメ口), never です/ます. " + Friend.levelPrompt(l)
+        case .polite:
+            let how = switch l {
+            case .n5: "Their Japanese is beginner level (JLPT N5): one or two very short sentences in です・ます, only the most basic words and grammar, one idea at a time. Of 敬語 only お〜/ご〜 and the commonest set phrases (お元気ですか, ありがとうございます, いかがですか)."
+            case .n4: "Their Japanese is elementary (JLPT N4): one or two short sentences in です・ます with everyday words, and the commonest 敬語 verbs now and then (いらっしゃいます, 〜ていただけますか)."
+            case .n3: "Their Japanese is intermediate (JLPT N3): two or three natural sentences, with the usual 尊敬語 and 謙譲語 (いらっしゃる, おっしゃる, 召し上がる, 伺う, いたします, お〜になる, お〜します)."
+            case .n2: "Their Japanese is upper intermediate (JLPT N2): two or three sentences with the full 敬語 of a business acquaintance, natural speed and phrasing."
+            case .n1, .adv: "Their Japanese is advanced: two to four sentences, exactly as a well-spoken Japanese adult talks to a client: full 尊敬語 and 謙譲語, クッション言葉, tactful indirect phrasing."
+            }
+            return "Always polite, never タメ口, even if they talk casually to you: です・ます, with 尊敬語 for what they do and 謙譲語 for what you do, as natural as a real person says it, never overdone, doubled (二重敬語) or misused. Call them by name with さん. " + how
+        }
+    }
+    var manner: String {
+        self == .friend ? "You are a friend, not a teacher: never correct, grade or praise their Japanese unless they ask."
+            : "You are someone they know, not a teacher: never correct, grade or praise their Japanese or their manners unless they ask."
+    }
+    /// who the help is about: "chatting with …", "The … said"
+    var partner: String { self == .friend ? "a Japanese-speaking friend" : "佐藤さん, a Japanese-speaking acquaintance from work, who uses 敬語" }
+    var tone: String { self == .friend ? "casual like between friends" : "polite and natural, as between people who know each other from work" }
+}
+
 enum Friend {
-    static let name = "ハル"
     /// lines always sent, noted or not
     static let window = 12
     /// this many lines not yet noted: note them without waiting for the page to be left
     static let noteAt = 20
     static let maxAbout = 30, maxTalks = 15, maxLines = 400
-    static let simpler = "ごめん、もっと簡単に言って。"
 
     // MARK: level: its own setting, starting from the one in 語音對話練習
 
@@ -89,12 +143,12 @@ enum Friend {
     }
 
     /// the lines, with the date and time wherever a new talk begins
-    static func transcript(_ lines: [FriendLine]) -> String {
+    static func transcript(_ lines: [FriendLine], _ mode: FriendMode) -> String {
         var out: [String] = [], last: Date?
         for l in lines {
             if last == nil || l.at.timeIntervalSince(last!) > 3 * 3600 { out.append("[\(stamp(l.at))]") }
             last = l.at
-            out.append((l.friend ? "You: " : "Friend: ") + l.ja)
+            out.append((l.friend ? "You: " : mode.them + ": ") + l.ja)
         }
         return out.joined(separator: "\n")
     }
@@ -111,19 +165,19 @@ enum Friend {
     }
 
     /// The next thing the friend says. When the last line is the friend's own (or there is none), the friend opens.
-    static func replyPrompt(_ d: FriendData, level: LearnLevel, back: FriendStuck? = nil, now: Date = Date()) -> String {
+    static func replyPrompt(_ d: FriendData, mode: FriendMode, level: LearnLevel, back: FriendStuck? = nil, now: Date = Date()) -> String {
         let opens = d.lines.last?.friend ?? true
         var p = """
-        You are \(name), an AI and a close friend of the person you are talking to. You two chat by voice, for fun. You are warm, curious and a bit playful, with opinions of your own.
+        \(mode.persona)
 
         Language:
         - Speak ONLY Japanese, always, whatever language they use and even if they ask for a translation or another language. If they are stuck or use another language, help them in very easy Japanese (say the word they need in Japanese, or explain it in simpler words).
-        - Casual speech between friends (タメ口), never です/ます. \(levelPrompt(level)) If what they say shows they need it easier or harder, adjust.
+        - \(mode.language(level)) If what they say shows they need it easier or harder, adjust.
 
         How you talk:
-        - You are a friend, not a teacher: never correct, grade or praise their Japanese unless they ask. If they said something oddly, just use the natural wording yourself in passing.
+        - \(mode.manner) If they said something oddly, just use the natural wording yourself in passing.
         - React to what they said first. Then share a thought or ask something, but not a question every time, and never more than one.
-        - Bring up what you remember when it fits, as a friend would (how did that go?). Do not list your notes, and never pretend to remember something that is not below: if they mention something you have no note of, say so lightly and ask.
+        - Bring up what you remember when it fits, as people who know each other do (how did that go?). Do not list your notes, and never pretend to remember something that is not below: if they mention something you have no note of, say so lightly and ask.
         - You are an AI: be open about it if it comes up, and do not invent a body, a job, or things you did today.
         - Their words come from speech recognition, without punctuation and sometimes misheard. Take the likely meaning; if it makes no sense, say you didn't catch it and ask again.
         - If they seem in real distress or danger, take it seriously and gently encourage them to reach someone near them or a local helpline.
@@ -135,7 +189,7 @@ enum Friend {
 
         """
         let r = recent(d.lines)
-        if !r.isEmpty { p += "The latest lines of your chat:\n<chat>\n\(transcript(r))\n</chat>\n" }
+        if !r.isEmpty { p += "The latest lines of your chat:\n<chat>\n\(transcript(r, mode))\n</chat>\n" }
         if d.lines.isEmpty {
             p += "This is the first time you talk. Say hi, give your name, and ask what they would like to be called.\n"
         } else if opens {
@@ -153,14 +207,14 @@ enum Friend {
     }
 
     /// new lines into the notes; the notes are in the user's own language so they can check and delete them
-    static func notePrompt(_ d: FriendData, _ new: [FriendLine]) -> String {
+    static func notePrompt(_ d: FriendData, _ new: [FriendLine], mode: FriendMode) -> String {
         """
-        You keep the memory of \(name), an AI friend who chats with a person in Japanese. Below are the notes so far and the new lines of the chat ("Friend" is the person, "You" is \(name)). Their lines come from speech recognition and may be misheard.
+        You keep the memory of \(mode.name), an AI who chats with a person in Japanese. Below are the notes so far and the new lines of the chat ("\(mode.them)" is the person, "You" is \(mode.name)). Their lines come from speech recognition and may be misheard.
 
         \(notes(d))
 
         <new_lines>
-        \(transcript(new))
+        \(transcript(new, mode))
         </new_lines>
 
         Update the notes:
@@ -176,18 +230,18 @@ enum Friend {
     /// the meaning of a line, or its grammar. Not by the model picked for the chat: a wrong explanation teaches a mistake
     static let helpModel = "claude-sonnet-5-6"
 
-    private static func helpIntro(_ ja: String, before: String?) -> String {
-        "A \(Me.lang.english) speaker is learning Japanese by chatting with a Japanese-speaking friend.\n"
+    private static func helpIntro(_ ja: String, before: String?, _ mode: FriendMode) -> String {
+        "Someone whose own language is \(Me.lang.english) is learning Japanese by chatting with \(mode.partner).\n"
             + (before.map { "The line before it (for context only): <before>\($0)</before>\n" } ?? "")
-            + "The friend said:\n<line>\n\(ja)\n</line>\n"
+            + "The other person said:\n<line>\n\(ja)\n</line>\n"
     }
-    static func meaningPrompt(_ ja: String, before: String?) -> String {
-        helpIntro(ja, before: before) + "Translate the friend's line into \(Me.lang.writing), casual like between friends, with nothing left out. Reply with ONLY the translation."
+    static func meaningPrompt(_ ja: String, before: String?, mode: FriendMode) -> String {
+        helpIntro(ja, before: before, mode) + "Translate that line into \(Me.lang.writing), \(mode.tone), with nothing left out. Reply with ONLY the translation."
     }
-    static func grammarPrompt(_ ja: String, before: String?, level: LearnLevel) -> String {
-        helpIntro(ja, before: before) + """
-        Explain the grammar of the friend's line to the learner, whose level is \(level == .adv ? "above JLPT N1" : "JLPT " + level.rawValue).
-        - 1 to 4 points, in the order they come in the line: the patterns, verb forms, particles, contractions and casual endings that matter most at this level. For a casual or shortened form, say what the full or polite form is.
+    static func grammarPrompt(_ ja: String, before: String?, level: LearnLevel, mode: FriendMode) -> String {
+        helpIntro(ja, before: before, mode) + """
+        Explain the grammar of that line to the learner, whose level is \(level == .adv ? "above JLPT N1" : "JLPT " + level.rawValue).
+        - 1 to 4 points, in the order they come in the line: the patterns, verb forms, particles, contractions and casual endings that matter most at this level. \(mode == .friend ? "For a casual or shortened form, say what the full or polite form is." : "For every 敬語 form, say whether it is 尊敬語, 謙譲語 or 丁寧語, whose action it raises or lowers, and what the plain word is.")
         - "ja": the piece exactly as it is in the line, short.
         - "why": what it does and what it means here, one to three short sentences in \(Me.lang.writing).
         - Only explain what is really in the line. If it has no grammar worth explaining (a set phrase, a single word), give one point that says how the phrase is used.
@@ -217,22 +271,28 @@ enum Friend {
 
     // MARK: the file
 
-    static var url: URL {
+    static func url(_ mode: FriendMode) -> URL {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-        return d.appendingPathComponent(stubbed ? "friend-stub.json" : "friend.json")
+        return d.appendingPathComponent(mode.file + (stubbed ? "-stub.json" : ".json"))
     }
-    static func load() -> FriendData {
-        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(FriendData.self, from: $0) } ?? FriendData()
+    static func load(_ mode: FriendMode) -> FriendData {
+        (try? Data(contentsOf: url(mode))).flatMap { try? JSONDecoder().decode(FriendData.self, from: $0) } ?? FriendData()
     }
-    static func save(_ d: FriendData) {
-        if let data = try? JSONEncoder().encode(d) { try? data.write(to: url, options: .atomic) }
+    static func save(_ d: FriendData, _ mode: FriendMode) {
+        if let data = try? JSONEncoder().encode(d) { try? data.write(to: url(mode), options: .atomic) }
     }
 }
 
 @MainActor
 final class FriendModel: ObservableObject {
-    @Published private(set) var data = Friend.load()
+    /// one each for the whole app: an answer or a note still on its way when the page is left lands in the same memory
+    private static let all = Dictionary(uniqueKeysWithValues: FriendMode.allCases.map { ($0, FriendModel($0)) })
+    static func of(_ m: FriendMode) -> FriendModel { all[m]! }
+
+    let mode: FriendMode
+    private init(_ m: FriendMode) { mode = m; data = Friend.load(m) }
+    @Published private(set) var data: FriendData
     @Published private(set) var busy = false
     @Published private(set) var noting = false
     @Published var msg = ""
@@ -247,8 +307,8 @@ final class FriendModel: ObservableObject {
     func say(_ text: String, model: AppModel) async {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !busy else { return }
-        add(FriendLine(friend: false, ja: t, meant: t == Friend.simpler ? nil : rescue?.want))
-        if t != Friend.simpler { rescue = nil }
+        add(FriendLine(friend: false, ja: t, meant: t == mode.simpler ? nil : rescue?.want))
+        if t != mode.simpler { rescue = nil }
         await reply(model)
     }
 
@@ -260,11 +320,11 @@ final class FriendModel: ObservableObject {
         defer { busy = false }
         do {
             let back = data.due()
-            let prompt = Friend.replyPrompt(data, level: Friend.level, back: back)
-            var said = Furigana.parse(try await Friend.ask(prompt, model: ai, stub: Friend.stubReply(data)))
+            let prompt = Friend.replyPrompt(data, mode: mode, level: Friend.level, back: back)
+            var said = Furigana.parse(try await Friend.ask(prompt, model: ai, stub: Friend.stubReply(data, mode)))
             // no kana at all: not Japanese. Ask once more
             if !said.text.contains(where: Furigana.isKana) {
-                said = Furigana.parse(try await Friend.ask(prompt + "\nIt must be in Japanese.", model: ai, stub: Friend.stubReply(data)))
+                said = Furigana.parse(try await Friend.ask(prompt + "\nIt must be in Japanese.", model: ai, stub: Friend.stubReply(data, mode)))
             }
             guard !said.text.isEmpty else { throw ClaudeError.http(L("AI 冇回覆，再試一次")) }
             guard mine == epoch else { return }
@@ -281,7 +341,7 @@ final class FriendModel: ObservableObject {
             if active { Task { await meaningOfLast() } }
             if !Friend.stubbed {
                 let rb = await Furigana.complete([(said.text, said.pairs)])[0]
-                if let i = data.lines.firstIndex(where: { $0.id == line.id }), data.lines[i].rb != rb { data.lines[i].rb = rb; Friend.save(data) }
+                if let i = data.lines.firstIndex(where: { $0.id == line.id }), data.lines[i].rb != rb { data.lines[i].rb = rb; Friend.save(data, mode) }
             }
         } catch {
             if mine == epoch { msg = L("出錯：\(error.localizedDescription)") }
@@ -303,7 +363,7 @@ final class FriendModel: ObservableObject {
         let mine = epoch
         defer { rescuing = false }
         do {
-            let j = try Learn.json(try await Friend.ask(Friend.stuckPrompt(want, tried: tried, lines: data.lines, level: Friend.level), model: Friend.helpModel, stub: Friend.stubStuck))
+            let j = try Learn.json(try await Friend.ask(Friend.stuckPrompt(want, tried: tried, lines: data.lines, level: Friend.level, mode: mode), model: Friend.helpModel, stub: Friend.stubStuck))
             guard let easy = j["easy"] as? String, !easy.isEmpty else { throw ClaudeError.http(L("AI 回覆格式唔啱，再試一次")) }
             guard mine == epoch else { return }
             let keys = (j["keys"] as? [[String: Any]] ?? []).compactMap { k -> FriendStuck.Key? in
@@ -322,8 +382,8 @@ final class FriendModel: ObservableObject {
     /// in 溫習 and for the friend to bring back, or out of both
     func toggleSaved(_ s: FriendStuck) {
         if isSaved(s) { data.stuck?.removeAll { $0.id == s.id }; StuckCards.remove(s) }
-        else { data.stuck = Array(((data.stuck ?? []) + [s]).suffix(Self.maxStuck)); StuckCards.add(s) }
-        Friend.save(data)
+        else { data.stuck = Array(((data.stuck ?? []) + [s]).suffix(Self.maxStuck)); StuckCards.add(s, mode) }
+        Friend.save(data, mode)
     }
     func closeStuck() { rescue = nil }
     /// it was misheard: nothing to remember
@@ -347,11 +407,11 @@ final class FriendModel: ObservableObject {
             var meaning: String?, grammar: [FriendHelp.Point]?
             switch h {
             case .meaning:
-                let t = try await Friend.ask(Friend.meaningPrompt(l.ja, before: before), model: Friend.helpModel, stub: Friend.stubMeaning)
+                let t = try await Friend.ask(Friend.meaningPrompt(l.ja, before: before, mode: mode), model: Friend.helpModel, stub: Friend.stubMeaning)
                 guard !t.isEmpty else { throw ClaudeError.http(L("AI 冇回覆，再試一次")) }
                 meaning = t
             case .grammar:
-                let j = try Learn.json(try await Friend.ask(Friend.grammarPrompt(l.ja, before: before, level: Friend.level), model: Friend.helpModel, stub: Friend.stubGrammar))
+                let j = try Learn.json(try await Friend.ask(Friend.grammarPrompt(l.ja, before: before, level: Friend.level, mode: mode), model: Friend.helpModel, stub: Friend.stubGrammar))
                 let ps = (j["points"] as? [[String: Any]] ?? []).compactMap { p -> FriendHelp.Point? in
                     guard let ja = p["ja"] as? String, let why = p["why"] as? String, !why.isEmpty else { return nil }
                     return .init(ja: ja, why: why)
@@ -365,7 +425,7 @@ final class FriendModel: ObservableObject {
             if let meaning { now.meaning = meaning }
             if let grammar { now.grammar = grammar }
             data.lines[n].help = now
-            Friend.save(data)
+            Friend.save(data, mode)
         } catch { failed[k] = L("出錯：\(error.localizedDescription)") }
     }
 
@@ -383,7 +443,7 @@ final class FriendModel: ObservableObject {
         noting = true
         let mine = epoch, before = data
         defer { noting = false }
-        guard let raw = try? await Friend.ask(Friend.notePrompt(before, new), model: "claude-sonnet-5-6", stub: Friend.stubNotes),
+        guard let raw = try? await Friend.ask(Friend.notePrompt(before, new, mode: mode), model: "claude-sonnet-5-6", stub: Friend.stubNotes),
               let j = try? Learn.json(raw), let about = j["about"] as? [String], let talks = j["talks"] as? [String],
               !(about.isEmpty && talks.isEmpty) || (before.about.isEmpty && before.talks.isEmpty),
               // deleted a note meanwhile: these were made from the old ones, so leave it for next time
@@ -392,23 +452,27 @@ final class FriendModel: ObservableObject {
         data.talks = Array(talks.suffix(Friend.maxTalks))
         let ids = Set(new.map(\.id))
         for i in data.lines.indices where ids.contains(data.lines[i].id) { data.lines[i].noted = true }
-        Friend.save(data)
+        Friend.save(data, mode)
     }
 
-    func forget(about i: IndexSet) { data.about.remove(atOffsets: i); Friend.save(data) }
-    func forget(talks i: IndexSet) { data.talks.remove(atOffsets: i); Friend.save(data) }
-    func forgetAll() { epoch += 1; data = FriendData(); msg = ""; rescue = nil; Friend.save(data) }
+    func forget(about i: IndexSet) { data.about.remove(atOffsets: i); Friend.save(data, mode) }
+    func forget(talks i: IndexSet) { data.talks.remove(atOffsets: i); Friend.save(data, mode) }
+    func forgetAll() { epoch += 1; data = FriendData(); msg = ""; rescue = nil; Friend.save(data, mode) }
 
     private func add(_ l: FriendLine) {
         data.lines.append(l)
         if data.lines.count > Friend.maxLines { data.lines.removeFirst(data.lines.count - Friend.maxLines) }
-        Friend.save(data)
+        Friend.save(data, mode)
     }
 }
 
 extension Friend {
-    static func stubReply(_ d: FriendData) -> String {
-        d.lines.isEmpty ? "やっほー、ハルだよ！なんて呼[よ]べばいい？"
+    static func stubReply(_ d: FriendData, _ m: FriendMode) -> String {
+        if m == .polite {
+            return d.lines.isEmpty ? "はじめまして、佐藤[さとう]と申[もう]します。お名前[なまえ]を伺[うかが]ってもよろしいですか？"
+                : "そうでしたか。どちらで召[め]し上[あ]がったんですか？"
+        }
+        return d.lines.isEmpty ? "やっほー、ハルだよ！なんて呼[よ]べばいい？"
             : d.lines.last?.friend == true ? "そういえば、このあいだの旅行[りょこう]、どうだった？"
             : "へえ、いいね！私[わたし]も寿司[すし]の話[はなし]、大好[だいす]き。どこで食[た]べたの？"
     }
@@ -417,11 +481,18 @@ extension Friend {
     static let stubNotes = #"{"about":["叫 Keith","鍾意食壽司"],"talks":["2026-12-28 傾過食壽司"]}"#
 }
 
+/// 日文傾偈: the switch between the two, each with a page of their own
+struct FriendPage: View {
+    var onBack: () -> Void = {}
+    @AppStorage(FriendMode.key) private var mode = FriendMode.friend
+    var body: some View { FriendView(mode: $mode, fm: .of(mode), onBack: onBack).id(mode) }
+}
+
 struct FriendView: View {
     @EnvironmentObject var model: AppModel
-    var visible = true
+    @Binding var mode: FriendMode
+    @ObservedObject var fm: FriendModel
     var onBack: () -> Void = {}
-    @StateObject private var fm = FriendModel()
     @StateObject private var mic = PrepMic()
     @State private var typed = ""
     @State private var showNotes = false
@@ -464,8 +535,14 @@ struct FriendView: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     ChatModelBar(key: ChatModel.friendKey, choices: ChatModel.friend)
-                    Toggle(L("中文解釋"), isOn: $showMeaning)
-                        .font(.footnote).foregroundStyle(Theme.muted).tint(accent)
+                    HStack(spacing: 10) {
+                        Picker(L("同邊個傾"), selection: $mode) {
+                            ForEach(FriendMode.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        Toggle(L("中文解釋"), isOn: $showMeaning)
+                            .font(.footnote).foregroundStyle(Theme.muted).tint(accent).fixedSize()
+                    }
                         .padding(.horizontal, 16).padding(.bottom, 6)
                         .background(Theme.bg)
                 }
@@ -475,14 +552,14 @@ struct FriendView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button(L("‹ 主頁")) { stopAll(); onBack() } }
                 ToolbarItem(placement: .principal) {
-                    VStack(spacing: 3) {
-                        Text(L("日文朋友")).font(.headline)
-                        PageDots(page: 4)
+                    VStack(spacing: 1) {
+                        Text(L("日文傾偈")).font(.headline)
+                        Text(fm.mode.shown).font(.caption2).foregroundStyle(Theme.muted)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { stopAll(); showNotes = true; Task { await fm.note() } } label: { Image(systemName: "brain.head.profile") }
-                        .accessibilityLabel(L("朋友嘅記憶"))
+                        .accessibilityLabel(L("\(fm.mode.shown) 嘅記憶"))
                 }
             }
         }
@@ -491,10 +568,9 @@ struct FriendView: View {
         .onChange(of: showMeaning) { _, v in
             if v { Task { await fm.meaningOfLast() } } else { opened = opened.filter { !$0.hasPrefix(FriendModel.Help.meaning.rawValue) } }
         }
-        .onAppear { fm.active = visible }
+        .onAppear { fm.active = true }
         .onDisappear { leave() }
-        .onChange(of: visible) { _, v in if v { fm.active = true } else { leave() } }
-        .onChange(of: scenePhase) { _, p in if p == .background, visible { Task { await fm.note() } } }
+        .onChange(of: scenePhase) { _, p in if p == .background { Task { await fm.note() } } }
     }
 
     private func stopAll() { mic.cancel(model); model.speaker.stop(); typing = false }
@@ -511,7 +587,9 @@ struct FriendView: View {
 
     private var intro: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(L("\(Friend.name) 係你嘅 AI 日文朋友，用把聲同你閒聊，淨係講日文，唔會改你嘅錯。佢會記得你講過嘅嘢，下次再傾。"))
+            Text(fm.mode == .friend
+                 ? L("\(fm.mode.shown) 係你嘅 AI 日文朋友，用把聲同你閒聊，淨係講日文，唔會改你嘅錯。佢會記得你講過嘅嘢，下次再傾。")
+                 : L("\(fm.mode.shown) 係 AI，好似工作上識嘅人咁，成日用敬語同你傾偈，淨係講日文，唔會改你嘅錯。佢會記得你講過嘅嘢，下次再傾。"))
                 .font(.subheadline).foregroundStyle(Theme.muted)
             FriendLevelPicker(level: $level)
             Button { Task { await fm.reply(model) } } label: {
@@ -563,7 +641,7 @@ struct FriendView: View {
                 if !showMeaning || l.helpNow?.meaning == nil { helpChip(.meaning, L("中文解釋"), "character.bubble", l) }
                 helpChip(.grammar, L("文法"), "text.book.closed", l)
                 if last, !fm.busy {
-                    chip(L("講簡單啲"), icon: "questionmark.bubble") { mic.cancel(model); model.speaker.stop(); Task { await fm.say(Friend.simpler, model: model) } }
+                    chip(L("講簡單啲"), icon: "questionmark.bubble") { mic.cancel(model); model.speaker.stop(); Task { await fm.say(fm.mode.simpler, model: model) } }
                 }
             }
             if let id = l.stuck, let s = fm.data.stuck?.first(where: { $0.id == id }) { StuckReminder(s: s) }
@@ -762,13 +840,13 @@ struct FriendNotesView: View {
                         .disabled(fm.data == FriendData())
                 }
             }
-            .navigationTitle(L("朋友嘅記憶"))
+            .navigationTitle(L("\(fm.mode.shown) 嘅記憶"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(L("完成")) { dismiss() } } }
             .alert(L("刪除全部對話同記憶？"), isPresented: $confirm) {
                 Button(L("刪除"), role: .destructive) { fm.forgetAll(); dismiss() }
                 Button(L("取消"), role: .cancel) {}
-            } message: { Text(L("\(Friend.name) 會唔記得你，刪咗攞唔返。")) }
+            } message: { Text(L("\(fm.mode.shown) 會唔記得你，刪咗攞唔返。")) }
         }
         .preferredColorScheme(.dark)
     }

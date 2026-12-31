@@ -83,7 +83,7 @@ struct DictView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L("查字唔使上網，亦唔使用 AI。"))
             Text(L("可以打漢字、假名、羅馬字（taberu），或者用中文、英文意思搵日文。變咗形嘅動詞同形容詞（食べました）都查到。"))
-            Text(L("喺翻譯、日文朋友、日文課程入面，撳日文句子嘅任何一個詞都可以即刻查。"))
+            Text(L("喺翻譯、日文傾偈、日文課程入面，撳日文句子嘅任何一個詞都可以即刻查。"))
             Text(L("撳相機掣可以影相或者揀相，認出入面嘅日文字再查。認字喺手機入面做，相唔會傳出去。"))
         }
         .font(.subheadline).foregroundStyle(Theme.muted).padding(.top, 8)

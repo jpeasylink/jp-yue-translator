@@ -35,7 +35,7 @@ struct ContentView: View {
     @State private var showHistory = false
     @State private var showDict = ProcessInfo.processInfo.environment["DICT_QUERY"] != nil
     @Environment(\.scenePhase) private var scenePhase
-    /// 0 = translator, 1 = 會話準備; swipe left/right between them (build 22)
+    /// 0 = translator, 1 = 會話準備, 2 = 語音對話練習, 3 = 日文課程, 4 = 日文傾偈
     @State private var page = Friend.stubbed ? 4 : ProcessInfo.processInfo.environment["COURSE_STUB"] == "1" ? 3 : ProcessInfo.processInfo.environment["LEARN_STUB"] == "1" ? 2 : ProcessInfo.processInfo.environment["PREP_STUB"] == "1" ? 1 : 0
     /// build 42: the app opens on 主頁 (unless 「開 App 直接去翻譯頁」 is on, or a debug stub picks a page)
     @State private var home = !UserDefaults.standard.bool(forKey: K.openTranslator)
@@ -86,46 +86,20 @@ struct ContentView: View {
     }
 
     private var pages: some View {
-        TabView(selection: $page) {
-            translator.tag(0)
-            PrepView(visible: page == 1, onClose: goHome, onNext: { go(2) }).tag(1)
-            // build 63: the 字幕 page is gone (Keith: it didn't work well enough)
-            LearnView(visible: page == 2, onBack: goHome, onNext: { go(3) }).tag(2)
-            CourseView(visible: page == 3, onBack: goHome).tag(3)
-            // build 67: last, so the pages before it keep their order and buttons
-            FriendView(visible: page == 4, onBack: goHome).tag(4)
+        // build 80: one page at a time, no swiping to the next (Keith): the way to another page is through 主頁
+        Group {
+            switch page {
+            case 1: PrepView(onClose: goHome)
+            case 2: LearnView(onBack: goHome)
+            case 3: CourseView(onBack: goHome)
+            case 4: FriendPage(onBack: goHome)
+            default: translator
+            }
         }
-        .tabViewStyle(.page(indexDisplayMode: .never))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         // the pages stop at the safe area: fill above and below them like before (dark top, my half's colour at the bottom)
         .background(VStack(spacing: 0) { Theme.bg; Theme.surface }.ignoresSafeArea())
-        .onChange(of: page) { _, p in
-            // leaving a page stops its mic and any voice
-            model.stopMic()
-            hideKeyboard()
-            if p == 0 { model.jumpToEnd += 1 }
-        }
         .onAppear { if Server.needsKey && page == 0 { showSettings = true } }
-    }
-
-    /// close the keyboard first and turn the page a moment later: turning while the keyboard is still going away
-    /// leaves the page view out of step with `page`, and the page buttons then stop working
-    private func go(_ p: Int) {
-        let typing = UIResponder.isTyping
-        hideKeyboard()
-        if typing {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { turn(to: p) }
-        } else {
-            turn(to: p)
-        }
-    }
-
-    /// The page buttons only point at another page, so `page == p` means the page view and `page` fell out of
-    /// step (it still happens after the keyboard was up, build 32): step `page` off and back on so it moves.
-    private func turn(to p: Int) {
-        guard page == p else { withAnimation { page = p }; return }
-        var t = Transaction(); t.disablesAnimations = true
-        withTransaction(t) { page = p == 0 ? 1 : p - 1 }
-        DispatchQueue.main.async { withAnimation { page = p } }
     }
 
     private func hideKeyboard() { UIApplication.shared.hideKeyboard() }
@@ -140,11 +114,8 @@ struct ContentView: View {
             HalfView(side: .hk)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .overlay(alignment: .topTrailing) {
-            PageButton(title: L("會話準備"), forward: true) { go(1) }.padding(.trailing, 14).padding(.top, 10)
-        }
         .overlay(alignment: .topLeading) {
-            PageButton(title: L("主頁"), forward: false) { goHome() }.padding(.leading, 14).padding(.top, 10)
+            PageButton(title: L("主頁")) { goHome() }.padding(.leading, 14).padding(.top, 10)
         }
     }
 
@@ -179,7 +150,6 @@ struct ContentView: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(Theme.bg)
-        .overlay(alignment: .bottom) { PageDots(page: 0).offset(y: 1) }
     }
 
     private func iconToggle(_ icon: String, on: Bool, _ action: @escaping () -> Void) -> some View {
@@ -695,45 +665,18 @@ struct SettingsView: View {
     }
 }
 
-/// which page is showing: the translator, or 會話準備 (swipe left/right); tap a dot to go there
-struct PageDots: View {
-    let page: Int
-    static var names: [String] { [L("翻譯"), L("會話準備"), L("語音對話練習"), L("日文課程"), L("日文朋友")] }
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(0..<Self.names.count, id: \.self) { i in
-                Capsule().fill(i == page ? Color.white.opacity(0.85) : Color.white.opacity(0.25))
-                    .frame(width: i == page ? 14 : 6, height: 6)
-            }
-        }
-        .accessibilityLabel(L("第 \(page + 1) 頁：\(Self.names[page])"))
-    }
-}
-
-/// jump to the page on the left (‹ name) or on the right (name ›)
+/// back to the page before (‹ name)
 struct PageButton: View {
     let title: String
-    var forward: Bool
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(forward ? "\(title) ›" : "‹ \(title)")
+            Text("‹ \(title)")
                 .font(.footnote.weight(.semibold))
                 .padding(.horizontal, 12).frame(height: 34)
                 .background(Theme.card, in: Capsule())
                 .overlay(Capsule().stroke(Color.white.opacity(0.15)))
                 .foregroundStyle(.white)
         }
-    }
-}
-
-extension UIResponder {
-    private static weak var found: UIResponder?
-    @objc private func reportFirstResponder() { UIResponder.found = self }
-    /// a text field has the keyboard now
-    static var isTyping: Bool {
-        found = nil
-        UIApplication.shared.sendAction(#selector(reportFirstResponder), to: nil, from: nil, for: nil)
-        return found is UITextField || found is UITextView
     }
 }

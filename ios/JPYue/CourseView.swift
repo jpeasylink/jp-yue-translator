@@ -4,7 +4,6 @@ import SwiftUI
 
 struct CourseView: View {
     @EnvironmentObject var model: AppModel
-    var visible = true
     var onBack: () -> Void = {}
     @StateObject private var cm = CourseModel()
     @State private var level = ""
@@ -29,12 +28,7 @@ struct CourseView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button(L("‹ 主頁")) { model.speaker.stop(); onBack() } }
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 3) {
-                        Text(L("日文課程")).font(.headline)
-                        PageDots(page: 3)
-                    }
-                }
+                ToolbarItem(placement: .principal) { Text(L("日文課程")).font(.headline) }
             }
             .navigationDestination(for: CourseRoute.self) { r in
                 switch r {
@@ -45,7 +39,6 @@ struct CourseView: View {
                 }
             }
         }
-        .onChange(of: visible) { _, v in if !v { model.speaker.stop() } }
         .onAppear { if level.isEmpty { level = cm.progress.start } }
     }
 
