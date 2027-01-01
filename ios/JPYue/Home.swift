@@ -59,7 +59,7 @@ struct HomeView: View {
         .padding(.bottom, 4)
     }
     private var title: some View {
-        Text(L("日粵翻譯")).font(.largeTitle.weight(.bold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+        Text(L("開口日文")).font(.largeTitle.weight(.bold)).lineLimit(1).accessibilityAddTraits(.isHeader)
     }
     /// build 50: the language in use; tap to change it in 設定
     private var language: some View {

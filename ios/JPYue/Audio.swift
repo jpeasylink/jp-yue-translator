@@ -55,9 +55,9 @@ final class SpeechInput {
         let speech = await withCheckedContinuation { c in
             SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
         }
-        guard speech == .authorized else { return L("冇語音識別權限：去 iPhone 設定 → 日粵翻譯 → 開「語音識別」") }
+        guard speech == .authorized else { return L("冇語音識別權限：去 iPhone 設定 → 開口日文 → 開「語音識別」") }
         let mic = await AVAudioApplication.requestRecordPermission()
-        guard mic else { return L("冇咪權限：去 iPhone 設定 → 日粵翻譯 → 開「咪高峰」") }
+        guard mic else { return L("冇咪權限：去 iPhone 設定 → 開口日文 → 開「咪高峰」") }
         return nil
     }
 

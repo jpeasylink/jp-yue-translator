@@ -132,7 +132,7 @@
 				CURRENT_PROJECT_VERSION = 82;
 				DEVELOPMENT_TEAM = 22VA78CUJF;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "日粵翻譯";
+				INFOPLIST_KEY_CFBundleDisplayName = "開口日文";
 				INFOPLIST_KEY_NSCameraUsageDescription = "影低日文字，喺手機入面認字查字典。";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "用咪聽你講嘢，再翻譯。";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "將你講嘅嘢轉成文字，再翻譯。";
@@ -162,7 +162,7 @@
 				CURRENT_PROJECT_VERSION = 82;
 				DEVELOPMENT_TEAM = 22VA78CUJF;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "日粵翻譯";
+				INFOPLIST_KEY_CFBundleDisplayName = "開口日文";
 				INFOPLIST_KEY_NSCameraUsageDescription = "影低日文字，喺手機入面認字查字典。";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "用咪聽你講嘢，再翻譯。";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "將你講嘅嘢轉成文字，再翻譯。";
