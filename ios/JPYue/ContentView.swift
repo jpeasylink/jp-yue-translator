@@ -22,6 +22,12 @@ enum Theme {
     static let muted = Color(white: 0.62)
     static let faint = Color(white: 0.42)
     static let warn = Color(red: 1.0, green: 0.74, blue: 0.30)
+    // 主頁 (build 82): the filled 翻譯 card (the accent blue, deep enough for white text) and one colour per way to learn
+    static let hero = LinearGradient(colors: [Color(red: 0.27, green: 0.37, blue: 0.91), Color(red: 0.40, green: 0.31, blue: 0.84)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let amber = Color(red: 1.0, green: 0.74, blue: 0.30)
+    static let violet = Color(red: 0.70, green: 0.58, blue: 1.0)
+    static let pink = Color(red: 1.0, green: 0.55, blue: 0.70)
+    static let teal = Color(red: 0.30, green: 0.80, blue: 0.74)
     static func accent(_ s: Side) -> Color {
         s == .jp ? Color(red: 0.42, green: 0.52, blue: 1.0) : Color(red: 1.0, green: 0.50, blue: 0.36)
     }
